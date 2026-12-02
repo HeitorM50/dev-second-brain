@@ -337,9 +337,24 @@ describe("hooks do Claude Code", () => {
             assert.equal(lerSaude()["hook-session-end"]?.ok, false);
         });
 
-        it("transcript inexistente não vira sessão trivial: registra falha e mantém o payload", () => {
+        it("transcript inexistente é sessão sem conversa: trivial, sem falha e sem chamar o modelo", () => {
+            // Ex.: `claude mcp list` dispara SessionEnd sem nunca gravar transcript.
             const arquivo = join(tempRoot, "payload-sem-transcript.json");
-            const transcript = join(tempRoot, "nao-existe.jsonl");
+            writeFileSync(arquivo, payload(repoDir, join(tempRoot, "nao-existe.jsonl"), "SessionEnd"), "utf-8");
+            const estadoAntes = estadoDoVault();
+
+            const r = brain(["hook", "session-end", "--processar", arquivo]);
+
+            assert.equal(r.status, 0);
+            assert.equal(existsSync(stdinLog), false, "o modelo não deve ser chamado");
+            assert.equal(estadoDoVault(), estadoAntes);
+            assert.equal(lerSaude()["hook-session-end"], undefined);
+        });
+
+        it("transcript ilegível (existe, mas não dá para ler) registra falha e mantém o payload", () => {
+            const arquivo = join(tempRoot, "payload-transcript-ilegivel.json");
+            const transcript = join(tempRoot, "transcript-e-diretorio.jsonl");
+            mkdirSync(transcript); // ler um diretório como arquivo falha com EISDIR
             writeFileSync(arquivo, payload(repoDir, transcript, "SessionEnd"), "utf-8");
             const estadoAntes = estadoDoVault();
 

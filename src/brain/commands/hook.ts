@@ -365,8 +365,10 @@ function resumirSessao(project: Project, conversa: string): number {
  * Faz o trabalho pesado do fim de sessão a partir do arquivo de payload gravado pelo hook:
  * resume com o Haiku, grava o log do dia, reescreve o `estado.md` e commita o vault.
  *
- * Transcript ilegível ou inexistente é falha (registrada em saúde) e o payload é mantido em
- * `.brain/` para análise; transcript legível e curto é sessão trivial e some sem registro.
+ * Transcript ilegível é falha (registrada em saúde) e o payload é mantido em `.brain/` para
+ * análise. Transcript **inexistente** é sessão sem conversa (ex.: `claude mcp list`, `claude -p`
+ * sem persistência), igual a uma sessão trivial: o Claude Code só grava o arquivo quando há
+ * mensagem. Transcript legível e curto também é trivial e some sem registro.
  */
 export async function processarSessionEnd(arquivo: string): Promise<number> {
     let manterPayload = false;
@@ -385,6 +387,9 @@ export async function processarSessionEnd(arquivo: string): Promise<number> {
         try {
             resumo = lerTranscript(payload.transcriptPath);
         } catch (error) {
+            if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+                return 0; // sem transcript = sem conversa: sessão trivial, não é falha
+            }
             manterPayload = true;
             const motivo = error instanceof Error ? error.message : String(error);
             recordHealth(
