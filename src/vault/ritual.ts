@@ -6,6 +6,7 @@ import {
     readdirSync,
     readFileSync,
     renameSync,
+    statSync,
     unlinkSync,
     writeFileSync,
 } from "node:fs";
@@ -575,6 +576,113 @@ function envolverDadosNaoConfiaveis(origem: string, conteudo: string): string {
     return `<dados_nao_confiaveis origem="${origem}">\n${seguro}\n</dados_nao_confiaveis>`;
 }
 
+const ROADMAP_REPO_MAX_CHARS = 8000;
+const YMD_IN_NAME_PATTERN = /(\d{4}-\d{2}-\d{2})/;
+
+function ultimoRoadmapNoRepo(
+    roadmapsRepo: string,
+): { nome: string; filePath: string; conteudo: string } | null {
+    if (!existsSync(roadmapsRepo)) {
+        return null;
+    }
+
+    type Candidato = {
+        nome: string;
+        filePath: string;
+        ymd: string | null;
+        mtimeMs: number;
+    };
+
+    let entries;
+    try {
+        entries = readdirSync(roadmapsRepo, { withFileTypes: true });
+    } catch {
+        return null;
+    }
+
+    const candidatos: Candidato[] = [];
+    for (const entry of entries) {
+        if (!entry.isFile() || entry.name.startsWith(".")) {
+            continue;
+        }
+        const filePath = join(roadmapsRepo, entry.name);
+        let mtimeMs = 0;
+        try {
+            mtimeMs = statSync(filePath).mtimeMs;
+        } catch {
+            continue;
+        }
+        const match = YMD_IN_NAME_PATTERN.exec(entry.name);
+        const ymd = match !== null && parseLocalYmd(match[1] ?? "") !== null ? (match[1] ?? null) : null;
+        candidatos.push({ nome: entry.name, filePath, ymd, mtimeMs });
+    }
+
+    if (candidatos.length === 0) {
+        return null;
+    }
+
+    const comData = candidatos.filter((c) => c.ymd !== null);
+    let escolhido: Candidato;
+    if (comData.length > 0) {
+        comData.sort((a, b) => {
+            const cmpYmd = (a.ymd ?? "").localeCompare(b.ymd ?? "");
+            if (cmpYmd !== 0) {
+                return cmpYmd;
+            }
+            const cmpNome = a.nome.localeCompare(b.nome);
+            if (cmpNome !== 0) {
+                return cmpNome;
+            }
+            return a.mtimeMs - b.mtimeMs;
+        });
+        escolhido = comData.at(-1)!;
+    } else {
+        candidatos.sort((a, b) => {
+            if (a.mtimeMs !== b.mtimeMs) {
+                return a.mtimeMs - b.mtimeMs;
+            }
+            return a.nome.localeCompare(b.nome);
+        });
+        escolhido = candidatos.at(-1)!;
+    }
+
+    let raw: string;
+    try {
+        raw = readFileSync(escolhido.filePath, "utf-8");
+    } catch {
+        return null;
+    }
+
+    const normalized = raw.replace(/\r\n/g, "\n").trim();
+    const conteudo =
+        normalized.length > ROADMAP_REPO_MAX_CHARS
+            ? `${normalized.slice(0, ROADMAP_REPO_MAX_CHARS).trimEnd()}\n\n[... truncado em ${ROADMAP_REPO_MAX_CHARS} caracteres ...]`
+            : normalized;
+
+    return {
+        nome: escolhido.nome,
+        filePath: escolhido.filePath,
+        conteudo,
+    };
+}
+
+/**
+ * Sanitiza um nome de arquivo externo para exibição segura dentro de `<dados_nao_confiaveis>`:
+ * mantém apenas o basename, remove quebras de linha e caracteres de controle, e neutraliza
+ * delimitadores `<dados_nao_confiaveis>` / `</dados_nao_confiaveis>`.
+ */
+export function sanitizarNomeArquivo(nome: string): string {
+    const base = basename(nome);
+    const semControle = base.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim();
+    return neutralizarDelimitadoresNaoConfiaveis(semControle);
+}
+
+/** Formata o bloco `<dados_nao_confiaveis origem="roadmap-repo">` com o nome sanitizado dentro do bloco. */
+export function formatarBlocoRoadmapRepo(nome: string, conteudo: string): string {
+    const nomeSeguro = sanitizarNomeArquivo(nome);
+    return envolverDadosNaoConfiaveis("roadmap-repo", `Arquivo: ${nomeSeguro}\n\n${conteudo.trim()}`);
+}
+
 /**
  * Monta o contexto textual para o agente rascunhar o roadmap semanal:
  * roadmap anterior, commits desde ele (`git log`), entradas de log desde então e `estado.md`.
@@ -622,6 +730,16 @@ export function contextoRitual(slug: string, agora = new Date()): string {
         );
     } else {
         lines.push("(nenhum roadmap anterior encontrado)");
+    }
+
+    if (project.roadmapsRepo !== undefined) {
+        const roadmapRepo = ultimoRoadmapNoRepo(project.roadmapsRepo);
+        lines.push("", "## Roadmap recente no repositório", "");
+        if (roadmapRepo !== null && roadmapRepo.conteudo.length > 0) {
+            lines.push(formatarBlocoRoadmapRepo(roadmapRepo.nome, roadmapRepo.conteudo));
+        } else {
+            lines.push("(nenhum roadmap encontrado na pasta configurada em roadmaps_repo)");
+        }
     }
 
     lines.push("", `## Commits desde ${desdeYmd}`, "");

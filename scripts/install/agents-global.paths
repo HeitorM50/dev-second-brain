@@ -1,0 +1,12 @@
+# Caminhos de instrução global lidos pelas CLIs de agente instaladas nesta máquina.
+# Um caminho por linha (com ~). O instalador acrescenta o bloco de agents-global.md
+# entre marcadores nesses arquivos.
+
+# Codex CLI: documentação oficial do OpenAI Codex CLI (pasta ~/.codex verificada nesta máquina)
+~/.codex/AGENTS.md
+
+# Antigravity (agy) e Gemini CLI: skill builtin agy-customizations e documentação antigravity.google/docs/rules (pasta ~/.gemini verificada nesta máquina)
+~/.gemini/GEMINI.md
+
+# GitHub Copilot CLI: confirmado em `copilot help config` ("personal instructions go in ~/.copilot/copilot-instructions.md"; pasta ~/.copilot verificada nesta máquina)
+~/.copilot/copilot-instructions.md

@@ -13,6 +13,7 @@ export type Project = {
     status: ProjectStatus;
     ritmoDias: number;
     reuniao?: string;
+    roadmapsRepo?: string;
     sincronizar: boolean;
 };
 
@@ -123,6 +124,7 @@ function parseProjectFile(slug: string, filePath: string): Project {
         rawSincronizar === undefined ? true : rawSincronizar.toLowerCase() !== "false";
 
     const rawReuniao = asString(fields["reuniao"]);
+    const rawRoadmapsRepo = asString(fields["roadmaps_repo"]);
     const fontes = asStringList(fields["fontes"]);
 
     const project: Project = {
@@ -140,6 +142,10 @@ function parseProjectFile(slug: string, filePath: string): Project {
 
     if (rawReuniao !== undefined) {
         project.reuniao = rawReuniao.toLowerCase();
+    }
+
+    if (rawRoadmapsRepo !== undefined) {
+        project.roadmapsRepo = expandHome(rawRoadmapsRepo);
     }
 
     return project;
@@ -225,6 +231,10 @@ function buildProjetoMarkdown(
         lines.push(`reuniao: ${formatYamlScalar(project.reuniao)}`);
     }
 
+    if (project.roadmapsRepo !== undefined) {
+        lines.push(`roadmaps_repo: ${formatYamlScalar(project.roadmapsRepo)}`);
+    }
+
     lines.push(`sincronizar: ${project.sincronizar ? "true" : "false"}`);
     lines.push("---", "", `# ${project.nome}`, "");
     return lines.join("\n");
@@ -257,6 +267,7 @@ export function addProject(input: {
     fontes?: string[] | undefined;
     ritmo?: string | undefined;
     reuniao?: string | undefined;
+    roadmapsRepo?: string | undefined;
 }): Project {
     const dir = projectDir(input.slug);
     const projetoPath = join(dir, "projeto.md");
@@ -276,6 +287,7 @@ export function addProject(input: {
     const repo = expandHome(rawRepo);
     const fontes = asStringList(input.fontes);
     const rawReuniao = input.reuniao?.trim();
+    const rawRoadmapsRepo = input.roadmapsRepo?.trim();
 
     const project: Project = {
         slug: input.slug,
@@ -292,6 +304,10 @@ export function addProject(input: {
 
     if (rawReuniao !== undefined && rawReuniao.length > 0) {
         project.reuniao = rawReuniao.toLowerCase();
+    }
+
+    if (rawRoadmapsRepo !== undefined && rawRoadmapsRepo.length > 0) {
+        project.roadmapsRepo = expandHome(rawRoadmapsRepo);
     }
 
     mkdirSync(dir, { recursive: true });
