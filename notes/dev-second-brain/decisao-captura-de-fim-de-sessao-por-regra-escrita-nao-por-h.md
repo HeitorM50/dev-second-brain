@@ -1,7 +1,8 @@
 ---
 data: 2026-08-14
 projeto: dev-second-brain
-status: ativo
+status: superseded
+superseded_by: 2026-12-02-centro-de-trabalho-design
 ---
 
 # Decisão: captura de fim de sessão por regra escrita, não por hook
