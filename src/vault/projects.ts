@@ -1,0 +1,274 @@
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve, sep } from "node:path";
+import { formatYamlScalar, parseVaultFrontmatter } from "./frontmatter.js";
+import { expandHome, isValidSlug, projectDir, projectsDir } from "./paths.js";
+
+export type ProjectStatus = "ativo" | "pausado" | "arquivado";
+
+export type Project = {
+    slug: string;
+    nome: string;
+    repo: string;
+    status: ProjectStatus;
+    ritmoDias: number;
+    reuniao?: string;
+    sincronizar: boolean;
+};
+
+const RITMO_MAP: Record<string, number> = {
+    diario: 1,
+    semanal: 7,
+    quinzenal: 14,
+    mensal: 30,
+};
+
+const VALID_STATUSES = new Set<ProjectStatus>(["ativo", "pausado", "arquivado"]);
+
+/** Normaliza `ritmo` textual (`diario`, `semanal`, `quinzenal`, `mensal`) ou numérico para dias. */
+export function parseRitmoDias(raw: string): number {
+    const normalized = raw
+        .trim()
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "");
+
+    const mapped = RITMO_MAP[normalized];
+    if (mapped !== undefined) {
+        return mapped;
+    }
+
+    if (/^\d+$/.test(normalized)) {
+        const days = Number.parseInt(normalized, 10);
+        if (Number.isFinite(days) && days > 0) {
+            return days;
+        }
+    }
+
+    throw new Error(
+        `Ritmo inválido "${raw}": use diario, semanal, quinzenal, mensal ou um número inteiro positivo de dias.`,
+    );
+}
+
+/** Resolve realpath mesmo quando o caminho (ou subpastas finais dele) ainda não existe. */
+function safeRealpath(targetPath: string): string {
+    const abs = resolve(targetPath);
+    if (existsSync(abs)) {
+        return realpathSync(abs);
+    }
+
+    const tail: string[] = [];
+    let current = abs;
+    while (true) {
+        const parent = dirname(current);
+        if (parent === current) {
+            return abs;
+        }
+        tail.unshift(current.slice(parent.length + (parent.endsWith(sep) ? 0 : 1)));
+        current = parent;
+        if (existsSync(current)) {
+            return join(realpathSync(current), ...tail);
+        }
+    }
+}
+
+function asString(value: string | string[] | undefined): string | undefined {
+    if (typeof value === "string") {
+        const trimmed = value.trim();
+        return trimmed.length > 0 ? trimmed : undefined;
+    }
+    return undefined;
+}
+
+function parseProjectFile(slug: string, filePath: string): Project {
+    const content = readFileSync(filePath, "utf-8");
+    const { fields } = parseVaultFrontmatter(content);
+
+    const rawRepo = asString(fields["repo"]);
+    if (rawRepo === undefined) {
+        throw new Error(`Projeto "${slug}" sem campo obrigatório "repo" em ${filePath}.`);
+    }
+
+    const nome = asString(fields["nome"]) ?? slug;
+
+    const rawStatus = (asString(fields["status"]) ?? "ativo").toLowerCase();
+    if (!VALID_STATUSES.has(rawStatus as ProjectStatus)) {
+        throw new Error(
+            `Status inválido "${rawStatus}" em ${filePath}: use ativo, pausado ou arquivado.`,
+        );
+    }
+    const status = rawStatus as ProjectStatus;
+
+    const rawRitmo = asString(fields["ritmo"]) ?? "semanal";
+    const ritmoDias = parseRitmoDias(rawRitmo);
+
+    const rawSincronizar = asString(fields["sincronizar"]);
+    const sincronizar =
+        rawSincronizar === undefined ? true : rawSincronizar.toLowerCase() !== "false";
+
+    const rawReuniao = asString(fields["reuniao"]);
+
+    const project: Project = {
+        slug,
+        nome,
+        repo: expandHome(rawRepo),
+        status,
+        ritmoDias,
+        sincronizar,
+    };
+
+    if (rawReuniao !== undefined) {
+        project.reuniao = rawReuniao.toLowerCase();
+    }
+
+    return project;
+}
+
+/** Lê um projeto pelo slug em `projetos/<slug>/projeto.md`. Retorna `null` se não existir. */
+export function getProject(slug: string): Project | null {
+    const dir = projectDir(slug);
+    const filePath = join(dir, "projeto.md");
+    if (!existsSync(filePath)) {
+        return null;
+    }
+    return parseProjectFile(slug, filePath);
+}
+
+/** Lista todos os projetos registrados em `projetos/<slug>/projeto.md`, ordenados por slug. */
+export function listProjects(): Project[] {
+    const base = projectsDir();
+    if (!existsSync(base)) {
+        return [];
+    }
+
+    const projects: Project[] = [];
+    for (const entry of readdirSync(base, { withFileTypes: true })) {
+        if (!entry.isDirectory() || !isValidSlug(entry.name)) {
+            continue;
+        }
+        const project = getProject(entry.name);
+        if (project !== null) {
+            projects.push(project);
+        }
+    }
+
+    return projects.sort((a, b) => a.slug.localeCompare(b.slug));
+}
+
+function isPathInside(candidate: string, base: string): boolean {
+    if (candidate === base) {
+        return true;
+    }
+    const prefix = base.endsWith(sep) ? base : `${base}${sep}`;
+    return candidate.startsWith(prefix);
+}
+
+/**
+ * Casa `dir` (realpath) com o `repo` dos projetos registrados.
+ * Aceita subpastas e worktrees cujo caminho começa pelo repo; vence o prefixo mais longo.
+ */
+export function projectForPath(dir: string): Project | null {
+    const resolvedDir = safeRealpath(expandHome(dir));
+    let best: { project: Project; prefixLen: number } | null = null;
+
+    for (const project of listProjects()) {
+        const resolvedRepo = safeRealpath(project.repo);
+        if (!isPathInside(resolvedDir, resolvedRepo)) {
+            continue;
+        }
+        if (best === null || resolvedRepo.length > best.prefixLen) {
+            best = { project, prefixLen: resolvedRepo.length };
+        }
+    }
+
+    return best?.project ?? null;
+}
+
+function buildProjetoMarkdown(
+    project: Project,
+    ritmoLabel: string,
+): string {
+    const lines = [
+        "---",
+        `nome: ${formatYamlScalar(project.nome)}`,
+        `repo: ${formatYamlScalar(project.repo)}`,
+        `status: ${project.status}`,
+        `ritmo: ${formatYamlScalar(ritmoLabel)}`,
+    ];
+
+    if (project.reuniao !== undefined) {
+        lines.push(`reuniao: ${formatYamlScalar(project.reuniao)}`);
+    }
+
+    lines.push(`sincronizar: ${project.sincronizar ? "true" : "false"}`);
+    lines.push("---", "", `# ${project.nome}`, "");
+    return lines.join("\n");
+}
+
+function buildEstadoModelo(nome: string): string {
+    return [
+        `# Estado — ${nome}`,
+        "",
+        "## Onde parei",
+        "- Projeto recém-registrado.",
+        "",
+        "## Próximo passo",
+        "- Definir o primeiro foco de trabalho.",
+        "",
+        "## Em aberto",
+        "- (nenhum item registrado)",
+        "",
+    ].join("\n");
+}
+
+/**
+ * Registra um novo projeto criando `projetos/<slug>/projeto.md` e `estado.md` vazio-modelo.
+ * Lança erro se o slug for inválido ou o projeto já existir.
+ */
+export function addProject(input: {
+    slug: string;
+    nome?: string | undefined;
+    repo: string;
+    ritmo?: string | undefined;
+    reuniao?: string | undefined;
+}): Project {
+    const dir = projectDir(input.slug);
+    const projetoPath = join(dir, "projeto.md");
+    if (existsSync(projetoPath)) {
+        throw new Error(`Projeto "${input.slug}" já existe em ${projetoPath}.`);
+    }
+
+    const rawRepo = input.repo.trim();
+    if (rawRepo.length === 0) {
+        throw new Error("Campo obrigatório \"repo\" não pode ser vazio.");
+    }
+
+    const ritmoInput = input.ritmo?.trim() || "semanal";
+    const ritmoDias = parseRitmoDias(ritmoInput);
+
+    const nome = input.nome?.trim() || input.slug;
+    const repo = expandHome(rawRepo);
+    const rawReuniao = input.reuniao?.trim();
+
+    const project: Project = {
+        slug: input.slug,
+        nome,
+        repo,
+        status: "ativo",
+        ritmoDias,
+        sincronizar: true,
+    };
+
+    if (rawReuniao !== undefined && rawReuniao.length > 0) {
+        project.reuniao = rawReuniao.toLowerCase();
+    }
+
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(projetoPath, buildProjetoMarkdown(project, ritmoInput), "utf-8");
+
+    const estadoPath = join(dir, "estado.md");
+    if (!existsSync(estadoPath)) {
+        writeFileSync(estadoPath, buildEstadoModelo(project.nome), "utf-8");
+    }
+
+    return project;
+}

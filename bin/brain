@@ -1,0 +1,17 @@
+#!/bin/sh
+set -eu
+
+SOURCE="$0"
+while [ -L "$SOURCE" ]; do
+  DIR=$(CDPATH= cd -P -- "$(dirname -- "$SOURCE")" && pwd)
+  TARGET=$(readlink -- "$SOURCE")
+  case "$TARGET" in
+    /*) SOURCE="$TARGET" ;;
+    *)  SOURCE="$DIR/$TARGET" ;;
+  esac
+done
+
+SCRIPT_DIR=$(CDPATH= cd -P -- "$(dirname -- "$SOURCE")" && pwd)
+REPO_DIR=$(CDPATH= cd -P -- "$SCRIPT_DIR/.." && pwd)
+
+exec "$REPO_DIR/node_modules/.bin/tsx" "$REPO_DIR/src/brain/cli.ts" "$@"

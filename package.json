@@ -7,7 +7,8 @@
     "doc": "docs"
   },
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "node --import tsx --test tests/*.test.ts",
+    "brain": "tsx src/brain/cli.ts",
     "ingest": "tsx src/ingest.ts",
     "ask": "tsx src/ask.ts",
     "typecheck": "tsc --noEmit",
