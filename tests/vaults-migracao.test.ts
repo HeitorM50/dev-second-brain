@@ -69,7 +69,6 @@ describe("script de migração scripts/migrar.ts", () => {
         assert.equal(dryRun.status, 0, dryRun.stderr);
         assert.match(dryRun.stdout, /SIMULAÇÃO/);
         assert.match(dryRun.stdout, /dev-second-brain/);
-        assert.match(dryRun.stdout, /grupo03/);
         assert.equal(getProject("dev-second-brain"), null);
         assert.equal(getProject("grupo03"), null);
         assert.equal(commitCount(), commitsBefore);
@@ -84,10 +83,8 @@ describe("script de migração scripts/migrar.ts", () => {
         assert.equal(dsb.repo, "/home/heitor/Projects/dev-second-brain");
         assert.deepEqual(dsb.fontes, ["/home/heitor/Projects/dev-second-brain/docs"]);
 
-        const g3 = getProject("grupo03");
-        assert.ok(g3 !== null);
-        assert.equal(g3.repo, "/home/heitor/Projects/2026.1-Grupo03");
-        assert.deepEqual(g3.fontes, ["/home/heitor/Projects/2026.1-Grupo03"]);
+        // grupo03 ficou de fora (repo não existe mais nesta máquina)
+        assert.equal(getProject("grupo03"), null);
 
         // taskflow NÃO migra
         assert.equal(getProject("taskflow"), null);

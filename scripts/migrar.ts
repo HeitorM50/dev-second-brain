@@ -1,4 +1,6 @@
-// Migra projetos reais (`dev-second-brain` e `grupo03`) e suas notas de `notes/<slug>/`
+// Migra o projeto real `dev-second-brain` e suas notas de `notes/<slug>/`
+// (o `grupo03` ficou de fora por decisão do Heitor em 2026-12-02: a pasta do repo não existe
+// mais nesta máquina; o índice antigo continua no vaults.json)
 // para o vault central em `BRAIN_HOME` (padrão ~/second-brain).
 //
 // Uso:
@@ -26,11 +28,6 @@ export const MIGRATION_PROJECTS: readonly MigrationProjectSpec[] = [
         slug: "dev-second-brain",
         repo: "/home/heitor/Projects/dev-second-brain",
         fontes: ["/home/heitor/Projects/dev-second-brain/docs"],
-    },
-    {
-        slug: "grupo03",
-        repo: "/home/heitor/Projects/2026.1-Grupo03",
-        fontes: ["/home/heitor/Projects/2026.1-Grupo03"],
     },
 ];
 
@@ -116,7 +113,7 @@ export function runMigration(options: {
     }
 
     const committed = options.aplicar
-        ? commitVault("migra: projetos e decisões de dev-second-brain e grupo03")
+        ? commitVault("migra: projeto e decisões de dev-second-brain")
         : false;
 
     return {
