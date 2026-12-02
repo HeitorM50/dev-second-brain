@@ -15,7 +15,6 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 
-import { mapWithConcurrency } from "./concurrency.js";
 import {
     EMBEDDING_MODEL,
     EmbeddingUnavailableError,
@@ -27,6 +26,7 @@ import { recordHealth } from "./health.js";
 import { buildVaultIndex, isVaultStale } from "./indexer.js";
 import { isSuperseded } from "./frontmatter.js";
 import { saveNote } from "./notes.js";
+import { findNearestNotes, type NearestNotesResult } from "./revisao-similares.js";
 import { getSearchable, hybridSearch, lexicalSearch, listVaults, type SearchHit } from "./store.js";
 import { commitVault } from "./vault/git.js";
 import { expandHome, isValidSlug, projectDir } from "./vault/paths.js";
@@ -46,13 +46,6 @@ const WEAK_SIMILARITY = 0.40;
 // Acima disso a revisão vira despejo: muitas linhas para o Claude comparar de uma vez,
 // e ~1s de embedding por decisão a mais de espera.
 const MAX_DECISIONS = 10;
-
-// Duas notas por decisão bastam para julgar "isso já está registrado?". Mais que isso
-// enche o contexto sem acrescentar informação — a terceira já costuma ser ruído.
-const REVIEW_NEIGHBORS = 2;
-
-// Ponto ótimo medido no indexador; mesma razão vale aqui (embeddar é limitado por CPU).
-const CONCURRENCY = Number(process.env["EMBED_CONCURRENCY"] ?? 4);
 
 /**
  * Garante que o índice reflete o estado atual das notas antes de responder.
@@ -507,50 +500,6 @@ server.registerTool(
     },
 );
 
-/**
- * As notas distintas mais próximas de um texto.
- *
- * A busca devolve TRECHOS, e uma nota longa costuma ocupar várias das primeiras
- * posições — o que responderia "as duas mais parecidas" com o mesmo arquivo duas vezes.
- * Para revisar duplicata o que importa é quais NOTAS já falam do assunto, então aqui
- * pedimos com folga e ficamos só com o melhor trecho de cada arquivo.
- */
-function dedupeBySource(hits: SearchHit[], limit: number): SearchHit[] {
-    const bestPerSource: SearchHit[] = [];
-    const seen = new Set<string>();
-
-    for (const hit of hits) {
-        const key = `${hit.vault}/${hit.source}`;
-        if (seen.has(key)) {
-            continue;
-        }
-        seen.add(key);
-        bestPerSource.push(hit);
-        if (bestPerSource.length === limit) {
-            break;
-        }
-    }
-
-    return bestPerSource;
-}
-
-function nearestNotes(
-    searchable: ReturnType<typeof getSearchable>,
-    text: string,
-    embedding: number[],
-): SearchHit[] {
-    const hits = hybridSearch(text, embedding, searchable, REVIEW_NEIGHBORS * 4);
-    return dedupeBySource(hits, REVIEW_NEIGHBORS);
-}
-
-function nearestNotesLexical(
-    searchable: ReturnType<typeof getSearchable>,
-    text: string,
-): SearchHit[] {
-    const hits = lexicalSearch(searchable, text, REVIEW_NEIGHBORS * 4);
-    return dedupeBySource(hits, REVIEW_NEIGHBORS);
-}
-
 /** Primeiras palavras do trecho, em uma linha só, para dar contexto sem inchar a saída. */
 function excerpt(hit: SearchHit, maxChars = 150): string {
     // A primeira linha do texto guardado é "Fonte: <arquivo>", já mostrada no cabeçalho.
@@ -608,29 +557,24 @@ server.registerTool(
             };
         }
 
-        let embeddings: number[][] | null = null;
-        let lexicalFallback = false;
+        let nearest: NearestNotesResult;
         try {
-            embeddings = await mapWithConcurrency(decisions, CONCURRENCY, (text) => embed(text));
-            recordHealth("ollama", true, EMBEDDING_MODEL);
+            nearest = await findNearestNotes(searchable, decisions);
         } catch (error) {
-            if (!(error instanceof EmbeddingUnavailableError)) {
-                const detail = error instanceof Error ? error.message : String(error);
-                return {
-                    content: [{
-                        type: "text",
-                        text: `Erro ao revisar decisões: ${detail}`,
-                    }],
-                    isError: true,
-                };
-            }
-            recordHealth("ollama", false, error.message);
-            lexicalFallback = true;
+            const detail = error instanceof Error ? error.message : String(error);
+            return {
+                content: [{
+                    type: "text",
+                    text: `Erro ao revisar decisões: ${detail}`,
+                }],
+                isError: true,
+            };
         }
+        const { lexicalFallback } = nearest;
 
         const blocks = decisions.map((decision, index) => {
             if (lexicalFallback) {
-                const neighbours = nearestNotesLexical(searchable, decision);
+                const neighbours = nearest.neighbours[index] ?? [];
                 const lines = neighbours.length === 0
                     ? ["    (nenhuma nota com termos em comum no índice atual)"]
                     : neighbours.map(
@@ -640,8 +584,7 @@ server.registerTool(
                 return [`[${index + 1}] ${decision}`, ...lines].join("\n");
             }
 
-            const embedding = embeddings?.[index] ?? [];
-            const neighbours = nearestNotes(searchable, decision, embedding);
+            const neighbours = nearest.neighbours[index] ?? [];
             const best = neighbours[0]?.cosine ?? 0;
 
             const lines = neighbours.map(
