@@ -1,0 +1,467 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import {
+    chmodSync,
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    readdirSync,
+    rmSync,
+    writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { afterEach, beforeEach, describe, it } from "node:test";
+
+const REPO_ROOT = resolve(import.meta.dirname, "..");
+const BIN_BRAIN = join(REPO_ROOT, "bin", "brain");
+const SLUG = "projeto-teste";
+
+const RESPOSTA_BOA = [
+    "<LOG>",
+    "Implementei o hook de fim de sessão e decidi rodar o resumo no Haiku.",
+    "</LOG>",
+    "<ESTADO>",
+    "# Estado — Projeto Teste",
+    "",
+    "## Onde parei",
+    "- Hook de fim de sessão pronto.",
+    "",
+    "## Próximo passo",
+    "- Instalar os hooks no settings.json.",
+    "",
+    "## Em aberto",
+    "- Nada.",
+    "</ESTADO>",
+    "",
+].join("\n");
+
+type Resultado = { status: number | null; stdout: string; stderr: string };
+
+function jsonl(linhas: unknown[]): string {
+    return `${linhas.map((l) => JSON.stringify(l)).join("\n")}\n`;
+}
+
+function conversa(mensagensUsuario: number): string {
+    const linhas: unknown[] = [];
+    for (let i = 1; i <= mensagensUsuario; i++) {
+        linhas.push({ type: "user", message: { role: "user", content: `pergunta ${i}` } });
+        linhas.push({
+            type: "assistant",
+            message: {
+                role: "assistant",
+                content: [
+                    { type: "thinking", thinking: "segredo interno" },
+                    { type: "text", text: `resposta ${i}` },
+                    { type: "tool_use", id: `t${i}`, name: "Bash", input: { command: "ls" } },
+                ],
+            },
+        });
+        linhas.push({
+            type: "user",
+            message: {
+                role: "user",
+                content: [{ type: "tool_result", tool_use_id: `t${i}`, content: "SAIDA-DE-FERRAMENTA" }],
+            },
+        });
+    }
+    return jsonl(linhas);
+}
+
+describe("hooks do Claude Code", () => {
+    let tempRoot: string;
+    let vaultDir: string;
+    let repoDir: string;
+    let foraDir: string;
+    let fakeClaude: string;
+    let stdinLog: string;
+    let envLog: string;
+    let env: NodeJS.ProcessEnv;
+
+    function brain(args: string[], input?: string, extraEnv: NodeJS.ProcessEnv = {}): Resultado {
+        const result = spawnSync(BIN_BRAIN, args, {
+            cwd: REPO_ROOT,
+            env: { ...env, ...extraEnv },
+            input,
+            encoding: "utf-8",
+        });
+        return { status: result.status, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
+    }
+
+    function payload(cwd: string, transcriptPath: string, evento: string): string {
+        return JSON.stringify({
+            session_id: "sessao-1",
+            transcript_path: transcriptPath,
+            cwd,
+            hook_event_name: evento,
+        });
+    }
+
+    function gravarTranscript(conteudo: string): string {
+        const caminho = join(tempRoot, "transcript.jsonl");
+        writeFileSync(caminho, conteudo, "utf-8");
+        return caminho;
+    }
+
+    function processar(transcriptPath: string, cwd: string = repoDir): Resultado {
+        const arquivo = join(tempRoot, "payload.json");
+        writeFileSync(arquivo, payload(cwd, transcriptPath, "SessionEnd"), "utf-8");
+        const resultado = brain(["hook", "session-end", "--processar", arquivo]);
+        assert.equal(existsSync(arquivo), false, "o payload temporário deve ser removido");
+        return resultado;
+    }
+
+    function lerSaude(): Record<string, { ok: boolean; detail?: string }> {
+        const file = join(vaultDir, ".brain", "saude.json");
+        return existsSync(file) ? JSON.parse(readFileSync(file, "utf-8")) : {};
+    }
+
+    function logDoDia(): string {
+        const dir = join(vaultDir, "projetos", SLUG, "log");
+        if (!existsSync(dir)) {
+            return "";
+        }
+        return readdirSync(dir)
+            .map((nome) => readFileSync(join(dir, nome), "utf-8"))
+            .join("\n");
+    }
+
+    function estadoDoVault(): string {
+        return readFileSync(join(vaultDir, "projetos", SLUG, "estado.md"), "utf-8");
+    }
+
+    function git(...args: string[]): string {
+        return execFileSync("git", args, { cwd: vaultDir, encoding: "utf-8" });
+    }
+
+    beforeEach(() => {
+        tempRoot = mkdtempSync(join(tmpdir(), "brain-hooks-test-"));
+        vaultDir = join(tempRoot, "vault");
+        repoDir = join(tempRoot, "repo");
+        foraDir = join(tempRoot, "fora");
+        mkdirSync(repoDir);
+        mkdirSync(foraDir);
+
+        stdinLog = join(tempRoot, "claude-stdin.txt");
+        envLog = join(tempRoot, "claude-env.txt");
+        fakeClaude = join(tempRoot, "fake-claude.sh");
+        // Falso `claude`: guarda o prompt e a variável anti-recursão e devolve blocos fixos.
+        writeFileSync(
+            fakeClaude,
+            [
+                "#!/bin/sh",
+                'cat > "$FAKE_CLAUDE_STDIN"',
+                'echo "disabled=${BRAIN_HOOKS_DISABLED:-}" > "$FAKE_CLAUDE_ENV"',
+                'echo "args=$*" >> "$FAKE_CLAUDE_ENV"',
+                '[ -n "${FAKE_CLAUDE_SLEEP:-}" ] && sleep "$FAKE_CLAUDE_SLEEP"',
+                'cat "$FAKE_CLAUDE_REPLY"',
+                "",
+            ].join("\n"),
+            "utf-8",
+        );
+        chmodSync(fakeClaude, 0o755);
+        const reply = join(tempRoot, "reply.txt");
+        writeFileSync(reply, RESPOSTA_BOA, "utf-8");
+
+        env = {
+            ...process.env,
+            BRAIN_HOME: vaultDir,
+            BRAIN_CLAUDE_BIN: fakeClaude,
+            FAKE_CLAUDE_STDIN: stdinLog,
+            FAKE_CLAUDE_ENV: envLog,
+            FAKE_CLAUDE_REPLY: reply,
+        };
+        delete env["BRAIN_HOOKS_DISABLED"];
+
+        assert.equal(brain(["init"]).status, 0);
+        assert.equal(brain(["projetos", "add", SLUG, "--repo", repoDir]).status, 0);
+    });
+
+    afterEach(() => {
+        rmSync(tempRoot, { recursive: true, force: true });
+    });
+
+    describe("session-start", () => {
+        it("dentro de projeto devolve o estado em hookSpecificOutput.additionalContext", () => {
+            writeFileSync(
+                join(vaultDir, "projetos", SLUG, "estado.md"),
+                "# Estado — X\n\n## Onde parei\n- no hook\n",
+                "utf-8",
+            );
+
+            const subpasta = join(repoDir, "src");
+            mkdirSync(subpasta);
+            const r = brain(["hook", "session-start"], payload(subpasta, "/dev/null", "SessionStart"));
+
+            assert.equal(r.status, 0);
+            const saida = JSON.parse(r.stdout) as {
+                hookSpecificOutput: { hookEventName: string; additionalContext: string };
+            };
+            assert.equal(saida.hookSpecificOutput.hookEventName, "SessionStart");
+            assert.match(saida.hookSpecificOutput.additionalContext, /Onde parei/);
+            assert.match(saida.hookSpecificOutput.additionalContext, /no hook/);
+            assert.doesNotMatch(saida.hookSpecificOutput.additionalContext, /Propostas pendentes/);
+        });
+
+        it("inclui só a seção do projeto em revisao-pendente.md", () => {
+            writeFileSync(
+                join(vaultDir, "revisao-pendente.md"),
+                [
+                    "# Revisão pendente",
+                    "",
+                    `## ${SLUG}`,
+                    "- [ ] decisão: usar Haiku no fim de sessão",
+                    "",
+                    "## outro-projeto",
+                    "- [ ] proposta que não é deste projeto",
+                    "",
+                ].join("\n"),
+                "utf-8",
+            );
+
+            const r = brain(["hook", "session-start"], payload(repoDir, "/dev/null", "SessionStart"));
+            const contexto = (JSON.parse(r.stdout) as {
+                hookSpecificOutput: { additionalContext: string };
+            }).hookSpecificOutput.additionalContext;
+
+            assert.match(contexto, /Propostas pendentes de revisão/);
+            assert.match(contexto, /usar Haiku/);
+            assert.doesNotMatch(contexto, /não é deste projeto/);
+        });
+
+        it("fora de projeto, com JSON inválido ou sem stdin: saída vazia e exit 0", () => {
+            const fora = brain(["hook", "session-start"], payload(foraDir, "/dev/null", "SessionStart"));
+            assert.equal(fora.status, 0);
+            assert.equal(fora.stdout, "");
+
+            const invalido = brain(["hook", "session-start"], "isto não é json");
+            assert.equal(invalido.status, 0);
+            assert.equal(invalido.stdout, "");
+
+            const vazio = brain(["hook", "session-start"], "");
+            assert.equal(vazio.status, 0);
+            assert.equal(vazio.stdout, "");
+        });
+
+        it("com BRAIN_HOOKS_DISABLED sai vazio mesmo dentro de projeto", () => {
+            const r = brain(["hook", "session-start"], payload(repoDir, "/dev/null", "SessionStart"), {
+                BRAIN_HOOKS_DISABLED: "1",
+            });
+            assert.equal(r.status, 0);
+            assert.equal(r.stdout, "");
+        });
+    });
+
+    describe("session-end --processar", () => {
+        it("sessão trivial (menos de 3 mensagens do usuário) não chama o modelo nem grava nada", () => {
+            const estadoAntes = estadoDoVault();
+            const r = processar(gravarTranscript(conversa(2)));
+
+            assert.equal(r.status, 0);
+            assert.equal(existsSync(stdinLog), false, "o modelo não deve ser chamado");
+            assert.equal(logDoDia(), "");
+            assert.equal(estadoDoVault(), estadoAntes);
+        });
+
+        it("sucesso: grava log, reescreve o estado, commita e registra saúde ok", () => {
+            const r = processar(gravarTranscript(conversa(3)));
+            assert.equal(r.status, 0, r.stderr);
+
+            assert.match(logDoDia(), /Resumo da sessão \(Claude Code\)/);
+            assert.match(logDoDia(), /rodar o resumo no Haiku/);
+            assert.match(estadoDoVault(), /Hook de fim de sessão pronto/);
+            assert.doesNotMatch(estadoDoVault(), /<ESTADO>|<LOG>/);
+
+            assert.match(git("log", "-1", "--format=%s"), new RegExp(`sessão\\(${SLUG}\\)`));
+            assert.doesNotMatch(git("log", "-1", "--format=%B"), /Co-Authored-By/i);
+            assert.equal(git("status", "--porcelain").trim(), "", "nada deve ficar sem commit");
+
+            assert.equal(lerSaude()["hook-session-end"]?.ok, true);
+        });
+
+        it("manda ao modelo só o texto da conversa (sem ferramenta/thinking), o estado atual e BRAIN_HOOKS_DISABLED=1", () => {
+            processar(gravarTranscript(conversa(3)));
+
+            const prompt = readFileSync(stdinLog, "utf-8");
+            assert.match(prompt, /pergunta 1/);
+            assert.match(prompt, /resposta 3/);
+            assert.doesNotMatch(prompt, /SAIDA-DE-FERRAMENTA/);
+            assert.doesNotMatch(prompt, /segredo interno/);
+            assert.match(prompt, /Projeto recém-registrado/, "o estado atual entra como base");
+
+            const ambiente = readFileSync(envLog, "utf-8");
+            assert.match(ambiente, /disabled=1/);
+            assert.match(ambiente, /--model haiku/);
+        });
+
+        it("resposta malformada: estado intacto e saúde com falha", () => {
+            writeFileSync(env["FAKE_CLAUDE_REPLY"] as string, "Claro! Aqui vai um resumo solto, sem blocos.", "utf-8");
+            const estadoAntes = estadoDoVault();
+
+            const r = processar(gravarTranscript(conversa(3)));
+
+            assert.notEqual(r.status, 0);
+            assert.equal(estadoDoVault(), estadoAntes);
+            assert.equal(logDoDia(), "");
+            const saude = lerSaude()["hook-session-end"];
+            assert.equal(saude?.ok, false);
+            assert.match(saude?.detail ?? "", /blocos/);
+        });
+
+        it("só o bloco de log: grava o log, não toca no estado e registra falha", () => {
+            writeFileSync(env["FAKE_CLAUDE_REPLY"] as string, "<LOG>\nfiz uma coisa\n</LOG>\n", "utf-8");
+            const estadoAntes = estadoDoVault();
+
+            processar(gravarTranscript(conversa(3)));
+
+            assert.match(logDoDia(), /fiz uma coisa/);
+            assert.equal(estadoDoVault(), estadoAntes);
+            assert.equal(lerSaude()["hook-session-end"]?.ok, false);
+        });
+
+        it("falha do binário do modelo: não grava nada e registra falha", () => {
+            const estadoAntes = estadoDoVault();
+            const r = brain(
+                ["hook", "session-end", "--processar", (() => {
+                    const arquivo = join(tempRoot, "payload2.json");
+                    writeFileSync(arquivo, payload(repoDir, gravarTranscript(conversa(3)), "SessionEnd"));
+                    return arquivo;
+                })()],
+                undefined,
+                { BRAIN_CLAUDE_BIN: join(tempRoot, "nao-existe") },
+            );
+
+            assert.notEqual(r.status, 0);
+            assert.equal(estadoDoVault(), estadoAntes);
+            assert.equal(lerSaude()["hook-session-end"]?.ok, false);
+        });
+
+        it("transcript inexistente não vira sessão trivial: registra falha e mantém o payload", () => {
+            const arquivo = join(tempRoot, "payload-sem-transcript.json");
+            const transcript = join(tempRoot, "nao-existe.jsonl");
+            writeFileSync(arquivo, payload(repoDir, transcript, "SessionEnd"), "utf-8");
+            const estadoAntes = estadoDoVault();
+
+            const r = brain(["hook", "session-end", "--processar", arquivo]);
+
+            assert.notEqual(r.status, 0);
+            assert.equal(existsSync(arquivo), true, "o payload deve ser mantido para análise");
+            assert.equal(existsSync(stdinLog), false, "o modelo não deve ser chamado");
+            assert.equal(estadoDoVault(), estadoAntes);
+            const saude = lerSaude()["hook-session-end"];
+            assert.equal(saude?.ok, false);
+            assert.match(saude?.detail ?? "", /transcript ilegível/);
+            assert.ok(saude?.detail?.includes(transcript), "o motivo cita o caminho do transcript");
+        });
+
+        it("transcript legível porém vazio continua sendo sessão trivial (sem falha, payload removido)", () => {
+            const r = processar(gravarTranscript(""));
+            assert.equal(r.status, 0);
+            assert.equal(existsSync(stdinLog), false);
+            assert.equal(lerSaude()["hook-session-end"], undefined);
+        });
+
+        it("dois --processar concorrentes no mesmo projeto se enfileiram: o estado final parte do primeiro e o log tem os dois", async () => {
+            // Falso `claude` com contador: lê "rodada-N" no estado atual do prompt e devolve N+1.
+            // Sem trava, os dois leriam o mesmo estado e ambos devolveriam rodada-1.
+            const contador = join(tempRoot, "fake-contador.sh");
+            writeFileSync(
+                contador,
+                [
+                    "#!/bin/sh",
+                    'prompt=$(cat)',
+                    "sleep 1",
+                    "if printf '%s' \"$prompt\" | grep -q 'rodada-1'; then n=2; else n=1; fi",
+                    'printf "<LOG>\\nlog da rodada-%s\\n</LOG>\\n<ESTADO>\\n# Estado\\n\\n## Onde parei\\n- rodada-%s\\n</ESTADO>\\n" "$n" "$n"',
+                    "",
+                ].join("\n"),
+                "utf-8",
+            );
+            chmodSync(contador, 0o755);
+
+            const transcript = gravarTranscript(conversa(3));
+            const executar = (nome: string): Promise<number | null> => {
+                const arquivo = join(tempRoot, `payload-${nome}.json`);
+                writeFileSync(arquivo, payload(repoDir, transcript, "SessionEnd"), "utf-8");
+                return new Promise((resolver, rejeitar) => {
+                    const filho = spawn(BIN_BRAIN, ["hook", "session-end", "--processar", arquivo], {
+                        cwd: REPO_ROOT,
+                        env: { ...env, BRAIN_CLAUDE_BIN: contador },
+                        stdio: "ignore",
+                    });
+                    filho.on("error", rejeitar);
+                    filho.on("close", resolver);
+                });
+            };
+
+            const codigos = await Promise.all([executar("a"), executar("b")]);
+
+            assert.deepEqual(codigos, [0, 0]);
+            assert.match(estadoDoVault(), /rodada-2/, "a segunda execução parte do estado da primeira");
+            assert.doesNotMatch(estadoDoVault(), /rodada-1/);
+            const log = logDoDia();
+            assert.match(log, /log da rodada-1/);
+            assert.match(log, /log da rodada-2/);
+            assert.equal(git("status", "--porcelain").trim(), "");
+            assert.equal(existsSync(join(vaultDir, ".brain", "locks", `projeto-${SLUG}`)), false, "trava liberada");
+        });
+
+        it("pasta fora de projeto: não faz nada", () => {
+            const r = processar(gravarTranscript(conversa(3)), foraDir);
+            assert.equal(r.status, 0);
+            assert.equal(existsSync(stdinLog), false);
+        });
+    });
+
+    describe("session-end (hook)", () => {
+        it("sai sem esperar o modelo: o trabalho pesado acontece num filho destacado", async () => {
+            const transcript = gravarTranscript(conversa(3));
+            // O falso `claude` demora 3s; o hook precisa voltar antes disso.
+            const inicio = Date.now();
+            const r = brain(["hook", "session-end"], payload(repoDir, transcript, "SessionEnd"), {
+                FAKE_CLAUDE_SLEEP: "3",
+            });
+            const duracao = Date.now() - inicio;
+
+            assert.equal(r.status, 0);
+            assert.equal(r.stdout, "");
+            assert.ok(duracao < 2500, `o hook levou ${duracao}ms e deveria voltar antes do modelo`);
+            assert.equal(logDoDia(), "", "o log ainda não pode existir: o filho está trabalhando");
+
+            const limite = Date.now() + 30_000;
+            while (!/Haiku/.test(logDoDia()) && Date.now() < limite) {
+                await new Promise((r2) => setTimeout(r2, 200));
+            }
+            assert.match(logDoDia(), /rodar o resumo no Haiku/);
+            // Espera o commit terminar antes de a limpeza apagar o vault.
+            while (git("status", "--porcelain").trim() !== "" && Date.now() < limite) {
+                await new Promise((r2) => setTimeout(r2, 200));
+            }
+        });
+
+        it("com BRAIN_HOOKS_DISABLED não dispara nada nem grava payload", () => {
+            const r = brain(
+                ["hook", "session-end"],
+                payload(repoDir, gravarTranscript(conversa(3)), "SessionEnd"),
+                { BRAIN_HOOKS_DISABLED: "1" },
+            );
+            assert.equal(r.status, 0);
+            const pendentes = existsSync(join(vaultDir, ".brain"))
+                ? readdirSync(join(vaultDir, ".brain")).filter((n) => n.startsWith("hook-session-end-"))
+                : [];
+            assert.deepEqual(pendentes, []);
+        });
+
+        it("fora de projeto ou com JSON inválido sai com 0 sem gravar payload", () => {
+            const fora = brain(["hook", "session-end"], payload(foraDir, "/dev/null", "SessionEnd"));
+            const invalido = brain(["hook", "session-end"], "lixo");
+            assert.equal(fora.status, 0);
+            assert.equal(invalido.status, 0);
+            const pendentes = readdirSync(join(vaultDir, ".brain")).filter((n) =>
+                n.startsWith("hook-session-end-"),
+            );
+            assert.deepEqual(pendentes, []);
+        });
+    });
+});

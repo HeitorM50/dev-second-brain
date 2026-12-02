@@ -1,0 +1,26 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "<CAMINHO_DO_REPO>/bin/brain hook session-start",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "<CAMINHO_DO_REPO>/bin/brain hook session-end",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
