@@ -1,0 +1,16 @@
+[Unit]
+Description=Sincroniza o vault ~/second-brain com o Dropbox via rclone bisync
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# Caminho padrão do plugin Remotely Save + Dropbox (App Folder):
+#   dropbox:Apps/remotely-save/<nome-do-vault>
+# Para sobrescrever sem editar esta unidade, crie ~/.config/second-brain/rclone.env
+# com BRAIN_RCLONE_REMOTE=... (e opcionalmente BRAIN_HOME / BRAIN_RCLONE_FILTERS).
+Environment="BRAIN_HOME=%h/second-brain"
+Environment="BRAIN_RCLONE_REMOTE=dropbox:Apps/remotely-save/second-brain"
+Environment="BRAIN_RCLONE_FILTERS=%h/.config/second-brain/rclone-filtros.txt"
+EnvironmentFile=-%h/.config/second-brain/rclone.env
+ExecStart=/usr/bin/env rclone bisync "${BRAIN_HOME}" "${BRAIN_RCLONE_REMOTE}" --filters-file "${BRAIN_RCLONE_FILTERS}" --resilient --recover --conflict-resolve newer

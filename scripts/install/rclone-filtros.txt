@@ -1,0 +1,7 @@
+# Filtros do rclone bisync para o vault ~/second-brain.
+# Regras avaliadas de cima para baixo (`-` exclui da sincronização).
+# Atenção: se alterar este arquivo depois de configurado, rode um bisync com `--resync`.
+
+- .git/**
+- .brain/**
+- .obsidian/workspace*
