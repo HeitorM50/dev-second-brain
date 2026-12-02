@@ -1,0 +1,92 @@
+import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { brainHome } from "./paths.js";
+
+const SECTION_ID_PATTERN = /^[a-z0-9][a-z0-9_-]*$/i;
+
+/** Caminho absoluto do painel principal (`<BRAIN_HOME>/Início.md`). */
+export function painelPath(): string {
+    return join(brainHome(), "Início.md");
+}
+
+function writeAtomic(targetPath: string, content: string): void {
+    const dir = dirname(targetPath);
+    mkdirSync(dir, { recursive: true });
+
+    const tmpPath = join(
+        dir,
+        `.painel.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}.tmp`,
+    );
+
+    try {
+        writeFileSync(tmpPath, content, "utf-8");
+        renameSync(tmpPath, targetPath);
+    } catch (error) {
+        if (existsSync(tmpPath)) {
+            try {
+                unlinkSync(tmpPath);
+            } catch {
+                // ignora erro de limpeza
+            }
+        }
+        throw error;
+    }
+}
+
+function normalizeSectionBody(markdown: string): string {
+    const normalized = markdown.replace(/\r\n/g, "\n").replace(/^\n+/, "").replace(/\n+$/, "");
+    return normalized.length > 0 ? `\n${normalized}\n` : "\n";
+}
+
+/**
+ * Atualiza (ou acrescenta ao final) a seção `<id>` em `Início.md` delimitada por
+ * `<!-- brain:<id>:inicio -->` e `<!-- brain:<id>:fim -->`.
+ * Todo conteúdo fora desses marcadores é preservado byte a byte.
+ */
+export function renderSection(id: string, markdown: string): void {
+    const cleanId = id.trim();
+    if (!SECTION_ID_PATTERN.test(cleanId)) {
+        throw new Error(
+            `ID de seção inválido "${id}": use apenas letras, dígitos, hífen e sublinhado.`,
+        );
+    }
+
+    const targetPath = painelPath();
+    const existing = existsSync(targetPath) ? readFileSync(targetPath, "utf-8") : "";
+
+    const startMarker = `<!-- brain:${cleanId}:inicio -->`;
+    const endMarker = `<!-- brain:${cleanId}:fim -->`;
+    const inner = normalizeSectionBody(markdown);
+
+    const startIdx = existing.indexOf(startMarker);
+    let updated: string;
+
+    if (startIdx !== -1) {
+        const afterStart = startIdx + startMarker.length;
+        const endIdx = existing.indexOf(endMarker, afterStart);
+        if (endIdx === -1) {
+            throw new Error(
+                `Marcador de abertura "${startMarker}" sem marcador de fechamento "${endMarker}" em ${targetPath}.`,
+            );
+        }
+
+        const before = existing.slice(0, afterStart);
+        const after = existing.slice(endIdx);
+        updated = `${before}${inner}${after}`;
+    } else {
+        let separator = "";
+        if (existing.length > 0) {
+            if (existing.endsWith("\n\n")) {
+                separator = "";
+            } else if (existing.endsWith("\n")) {
+                separator = "\n";
+            } else {
+                separator = "\n\n";
+            }
+        }
+
+        updated = `${existing}${separator}${startMarker}${inner}${endMarker}\n`;
+    }
+
+    writeAtomic(targetPath, updated);
+}
