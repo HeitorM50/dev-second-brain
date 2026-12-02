@@ -11,21 +11,24 @@ Tem também **[como medimos a qualidade](#6-qualidade-como-medimos)**, os
 **[experimentos que não deram certo](#7-experimentos-que-não-deram-certo)** e um
 **[glossário](#8-glossário)** com todo termo técnico usado aqui.
 
-_Última atualização: 2026-08-14_
+_Última atualização: 2026-12-02_
 
 ---
 
 ## 1. Onde estamos
 
-> **O ciclo fechou: consultar e registrar funcionam sem esforço.**
-> A ferramenta é usável todo dia, de dentro de qualquer projeto, e as decisões viram
-> nota sozinhas ao fim do trabalho. **A próxima escolha é sua** — ver abaixo.
+> **O centro de trabalho está construído; falta ligar e usar.**
+> Em 2026-12-02 o projeto deixou de ser só uma busca de decisões e virou um **centro de
+> trabalho que toma a iniciativa**: ele registra o que aconteceu, mostra o que fazer e
+> cutuca pelos canais que você já olha (Obsidian, agenda, e-mail). Todas as fases do
+> [design](superpowers/specs/2026-12-02-centro-de-trabalho-design.md) estão no código e
+> testadas, exceto as sugestões de melhoria da Fase 5. **A próxima escolha não é de código: é rodar o instalador e usar por um mês.**
 
 ```mermaid
 flowchart LR
-    FEITO["✅ <b>PRONTO</b><br/><br/>Busca semântica<br/>Vaults por projeto<br/>Índice sempre atualizado<br/>Datas e decisões revistas<br/>Captura de fim de sessão"]
-    AGORA["🎯 <b>DECIDIR</b><br/><br/>Ingestão de docs grandes<br/><i>ou</i><br/>Vault pelo diretório"]
-    DEPOIS["🔭 <b>DEPOIS</b><br/><br/>Contexto hierárquico<br/>Interface própria"]
+    FEITO["✅ <b>PRONTO</b><br/><br/>Busca semântica + plano B<br/>Vault central e estado<br/>Hooks de sessão<br/>Painel e 'esfriando'<br/>Revisão do log<br/>Caixa do celular<br/>E-mail e ritual semanal<br/>Instalador"]
+    AGORA["🎯 <b>AGORA</b><br/><br/>Instalar<br/>Usar por um mês<br/>Medir pela régua"]
+    DEPOIS["🔭 <b>DEPOIS</b><br/><br/>Sugestões por projeto<br/>Contexto hierárquico<br/>Ingestão de docs grandes"]
 
     FEITO --> AGORA --> DEPOIS
 
@@ -43,35 +46,52 @@ flowchart LR
 |---|---|---|
 | 🔓 **Alcance** | a ferramenta existe onde você trabalha | ✅ resolvido |
 | 🔄 **Frescor** | o índice nunca responde com texto velho | ✅ resolvido |
-| 🎯 **Busca** | encontrar o trecho certo | ✅ perto do teto (97%) |
+| 🎯 **Busca** | encontrar o trecho certo | ✅ perto do teto, com plano B se o Ollama cair |
 | 🧭 **Confiança** | saber quando algo foi decidido e se ainda vale | ✅ resolvido |
-| ✍️ **Captura** | as notas existirem sem esforço | ✅ resolvido em 2026-08-14 |
-| 🖥️ **Interface** | tela própria | ⬜ adiada, virou opcional |
+| ✍️ **Captura** | as notas existirem sem esforço | ✅ automática: hook de fim de sessão + caixa do celular |
+| ⚡ **Iniciativa** | o sistema chamar você, e não o contrário | 🟡 construída; só vale depois de instalar |
+| 🩺 **Saúde** | nada quebrar calado | ✅ cada job grava o resultado; o painel mostra |
+| 🖥️ **Interface** | onde você lê tudo isso | ✅ o Obsidian (sem tela própria) |
 
-### 🎯 A próxima escolha
+### 🎯 O que fazer agora
 
-Nenhuma frente está travando a ferramenta. As duas candidatas, com o trade-off:
+Nenhuma peça de código está faltando. O que falta é **ligar** o sistema na sua máquina
+e deixá-lo provar o valor:
 
-| Candidata | O que destrava | Custo |
+| Passo | Comando ou guia | O que acontece |
 |---|---|---|
-| **Ingestão de fontes extensas** | apontar para uma documentação grande e quebrá-la em notas temáticas, em vez de indexar arquivos gigantes inteiros | é a que mais mexe no `indexer.ts`; precisa decidir como cortar sem perder contexto |
-| **Vault automático pelo diretório** | deduzir o projeto pela pasta onde você está, sem dizer o nome | menor e mais barata; hoje quem resolve isso é o bloco no `CLAUDE.md`, que já nomeia o vault |
+| 1. Ver o que o instalador faria | `scripts/install.sh` | Só simula; nada é alterado |
+| 2. Instalar | `scripts/install.sh --aplicar --email <seu endereço>` | Liga o `brain`, os hooks, as automações e o sync, com backup de tudo |
+| 3. Ligar o celular | [`docs/guias/celular.md`](guias/celular.md) | Dropbox + Remotely Save + Atalho do iPhone (à mão, uma vez) |
+| 4. Usar por um mês | — | O sistema trabalha; você só abre o Obsidian |
+| 5. Medir | a régua abaixo | Decide o que merece ser construído em seguida |
 
-**Recomendação:** a segunda tem menos valor agora justamente porque o bloco de captura
-já cobre o caso comum. A primeira ataca um limite real — vaults grandes como o `grupo03`
-foram indexados como estão, sem tratamento. Mas nenhuma das duas é urgente:
-**usar a ferramenta por alguns dias antes de escolher é uma opção legítima.**
+**A régua de um mês** (proposta do design; ajuste se quiser):
+
+- A iniciação científica tem trabalho em pelo menos 2 dias por semana além da terça, por
+  4 semanas seguidas.
+- As sessões em projetos registrados começam com o estado já carregado: "onde a gente
+  parou?" deixa de ser a primeira pergunta.
+- As pendências entram pelo atalho do celular, e não pelo bloco de notas.
+- Nenhuma automação fica quebrada por mais de um dia sem você saber.
+
+**Por que esperar um mês antes de construir mais?** Porque o que matou os hábitos
+anteriores (o roadmap semanal, a captura por regra escrita) não foi falta de ideia, foi
+depender de você lembrar. Só o uso real mostra se desta vez o sistema segura sozinho.
 
 ### O que deliberadamente NÃO fazer agora
 
 | Não fazer | Por quê |
 |---|---|
-| Interface própria (Fase 2) | O Claude Code já é a interface. Construir tela agora adia o que de fato limita a ferramenta |
+| Interface própria (Fase 2) | O Obsidian já é a interface e o Claude Code já responde perguntas. Construir tela agora adia o que de fato limita a ferramenta |
 | Trocar JSON por banco | O JSON aguenta muito além do volume atual. Gatilhos na [seção 5](#quando-trocar-de-armazenamento) |
-| Mais ajuste na busca | Recall@5 está em 97% e duas tentativas seguidas foram reprovadas ([seção 7](#7-experimentos-que-não-deram-certo)) |
+| Mais ajuste na busca | Duas tentativas seguidas foram reprovadas ([seção 7](#7-experimentos-que-não-deram-certo)) e o Recall@5 está perto do teto |
 | Reagir a queda no Recall@1 | O acervo crescendo derruba o Recall@1 sozinho, sem nada ter piorado. Ver [seção 6](#o-acervo-compete-consigo-mesmo) antes de "consertar" |
 | Gerar nota de commit do git | Commit não é decisão. Geraria ruído que afoga as notas boas |
-| Religar busca lexical ou grafo | Foram desligadas com dado. Religar é medir de novo, não editar padrão por intuição |
+| Religar a busca lexical como padrão | Ela hoje só entra como plano B quando o Ollama falha. Como segunda opinião da busca normal, foi medida e piorava |
+| Adicionar seção ao painel "por precaução" | Cada seção nova precisa resolver uma dor observada; senão o painel vira manutenção |
+| Criptografar o vault | Com criptografia, o notebook também precisaria descriptografar. Reavaliar depois do primeiro mês |
+| Mandar mais e-mail | O teto é 2 por dia, e só quando há ação. E-mail demais é anti-objetivo |
 
 ---
 
@@ -119,23 +139,123 @@ ele acontece **antes**, uma vez só, e o resultado é guardado, cada pergunta é
 É por isso que existe indexação separada da consulta. Não é detalhe de implementação —
 é o que torna a coisa viável.
 
+### O centro de trabalho: o que roda por cima da busca
+
+A busca responde quando você pergunta. O centro de trabalho cuida do resto: **registrar o
+que aconteceu, manter o contexto atual de cada projeto e avisar quando algo precisa de você**.
+Ele não substitui a busca; alimenta o acervo que ela consulta.
+
+```mermaid
+flowchart LR
+    subgraph ENTRADA["✍️ ENTRADAS — sem você lembrar"]
+        S["sessão do<br/>Claude Code"]
+        W["workers<br/>do Orca"]
+        C["celular<br/>Atalho → caixa.md"]
+    end
+
+    subgraph VAULT["📁 VAULT CENTRAL ~/second-brain (git local)"]
+        LOG["log/ do dia<br/><i>automático, só acrescenta</i>"]
+        EST["estado.md<br/><i>reescrito sempre</i>"]
+        REV["revisao-pendente.md<br/><i>propostas</i>"]
+        ACE["decisoes/ e aprendizados/<br/><i>acervo curado</i>"]
+        PEN["pendencias.md"]
+        PAI["Início.md<br/><i>painel</i>"]
+    end
+
+    S -- "hook de fim" --> LOG
+    S -- "hook de fim" --> EST
+    W --> LOG
+    C --> PEN
+    LOG -- "agente propõe" --> REV
+    REV -- "você aprova" --> ACE
+    ACE --> BUSCA["🔎 busca (MCP)"]
+    EST -- "hook de início" --> SES["próxima sessão<br/>já sabe onde parou"]
+    EST --> PAI
+    PEN --> PAI
+    PEN -- "com data" --> CAL["📅 Google Calendar"]
+    PAI -- "fila de e-mail" --> MAIL["📧 resumo 12h e 19h"]
+
+    style VAULT fill:#1a3a52,stroke:#4a9eda,color:#fff
+```
+
+Cinco ideias sustentam o desenho. Cada uma tem a decisão correspondente na
+[seção 5](#5-decisões-tomadas-e-por-quê):
+
+1. **Captura automática, curadoria depois.** O log do dia é gravado sem pedir nada. Só o que
+   vira *decisão* ou *aprendizado* passa por você, como proposta marcada com `[x]` no Obsidian.
+2. **Estado é um resumo vivo, não um acervo.** O `estado.md` (~30 linhas: onde parei, próximo
+   passo, o que está em aberto) é reescrito a cada sessão e injetado na próxima. Se errar,
+   o git do vault desfaz. É isso que acaba com o "como a gente tinha parado?".
+3. **O motor é o notebook; o celular só captura.** Tudo roda aqui, perto do Orca, do Ollama
+   e dos repositórios. O iPhone acrescenta linhas a `caixa.md` e lê o painel.
+4. **Canais que você já olha.** Datas vão para o Google Calendar; ações, para um e-mail
+   curto (no máximo 2 por dia). Nenhum canal novo para lembrar de abrir.
+5. **Nada quebra calado.** Cada job grava o resultado em `.brain/saude.json` e o painel
+   mostra uma linha de saúde. Sem o Ollama, a busca cai para o plano B lexical e avisa.
+
 ### As peças de código
+
+**Busca** (a base, anterior ao centro de trabalho):
 
 | Arquivo | O que faz |
 |---|---|
-| `src/vaults.ts` | Lê o `vaults.json` e encontra os `.md` de cada projeto |
+| `src/vaults.ts` | Descobre os vaults de busca: une os projetos do vault central ao `vaults.json` e encontra os `.md` de cada um |
 | `src/frontmatter.ts` | Lê os metadados do topo das notas (data, status) |
-| `src/indexer.ts` | Fatia, transforma em vetores e grava. Usado pelo CLI e pelo servidor |
+| `src/indexer.ts` | Fatia, transforma em vetores e grava. Usado pelo CLI e pelo servidor. Uma falha passageira de embedding não apaga o que já estava indexado |
 | `src/embed.ts` | Fala com o Ollama para transformar texto em vetor |
 | `src/concurrency.ts` | Faz várias chamadas ao Ollama em paralelo, com limite |
 | `src/store.ts` | **Onde os dados moram.** Gravar, carregar, comparar, buscar |
 | `src/notes.ts` | Cria notas novas a partir da conversa, com nome de arquivo seguro |
+| `src/lexical.ts` | Busca por palavras (BM25). Desligada como reforço da busca ([seção 7](#7-experimentos-que-não-deram-certo)), mas é o **plano B** quando o Ollama cai |
+| `src/health.ts` | Registra o estado de cada componente em `.brain/saude.json`; é de onde o painel tira a linha de saúde |
+| `src/revisao-similares.ts` | "Quais notas já falam disto?", agrupado por arquivo. Usado pelo `review_decisions` e pela revisão do log |
 | `src/mcp-server.ts` | Expõe as ferramentas ao Claude Code |
 | `src/ingest.ts` · `src/ask.ts` · `src/eval.ts` | Comandos de terminal |
-| `src/lexical.ts` · `src/links.ts` | Experimentos desligados ([seção 7](#7-experimentos-que-não-deram-certo)) |
+| `src/links.ts` | Experimento desligado |
 
-> Tudo que sabe **onde os dados estão guardados** vive em `store.ts`. Trocar JSON por
-> um banco um dia significa reescrever esse arquivo e mais nada.
+**Vault** (`src/vault/*`: tudo que lê e escreve o vault central; nenhum módulo daqui fala com o Ollama):
+
+| Arquivo | O que faz |
+|---|---|
+| `paths.ts` | Onde fica cada coisa (`BRAIN_HOME`, `projetos/<slug>`), com validação do slug contra *path traversal* |
+| `projects.ts` | Lê e cria os `projeto.md`; descobre o projeto a partir da pasta atual |
+| `frontmatter.ts` | O mínimo de YAML que os `projeto.md` e as propostas precisam |
+| `init.ts` | Cria a estrutura do vault (idempotente) |
+| `git.ts` | Repositório git **local** do vault e `commitVault`, que fecha cada mudança do motor |
+| `lock.ts` | Trava entre processos (`mkdir` atômico), para dois jobs não corromperem o mesmo arquivo |
+| `estado.ts` · `log.ts` | O `estado.md` (gravação atômica, com limite de linhas) e o log do dia (só acrescenta) |
+| `transcript.ts` | Lê a conversa gravada pelo Claude Code e separa só a fala do usuário e do assistente |
+| `atividade.ts` | Última atividade de cada projeto (git do repo ou log do vault) e quem está "esfriando" |
+| `painel.ts` | Escreve as seções automáticas do `Início.md` entre marcadores, sem tocar no seu texto |
+| `revisao.ts` | Propostas em `revisao-pendente.md`: gera, lê o que você marcou e grava as notas aprovadas |
+| `caixa.ts` | A caixa de pendências do celular, as pendências classificadas e os eventos do Calendar (sem duplicar) |
+| `fila.ts` | A fila de e-mail, o destinatário (`.brain/config.json`) e o controle de envios por dia |
+| `ritual.ts` | O ciclo semanal ancorado no dia da reunião do projeto |
+
+**CLI e hooks** (`src/brain/*`; `bin/brain` é o executável):
+
+| Arquivo | O que faz |
+|---|---|
+| `cli.ts` | Descobre sozinho os comandos em `commands/` (cada um exporta `description` e `run`), então um comando novo é só um arquivo novo |
+| `commands/hook.ts` | **Os hooks do Claude Code.** `session-start` injeta o `estado.md` do projeto da pasta atual; `session-end` dispara, em segundo plano, o resumo da sessão que grava o log e reescreve o estado |
+| `commands/painel.ts` · `esfriando.ts` · `hoje.ts` | O painel, a lista de projetos parados e a agenda de hoje e amanhã |
+| `commands/caixa.ts` · `revisar.ts` · `ritual.ts` · `fila.ts` · `resumo.ts` | Os pedaços que as automações chamam: caixa do celular, revisão do log, ritual semanal, fila e envio do e-mail |
+| `commands/init.ts` · `projetos.ts` · `estado.ts` · `log.ts` | Uso direto no terminal: criar o vault, registrar projetos, ler e escrever o estado e o log |
+
+**Automações e instalação** (`scripts/*`):
+
+| Arquivo | O que faz |
+|---|---|
+| `automations.sh` + `automations.d/*.sh` | Registram as automações no Orca (cron). Os jobs sem agente rodam inteiros no *precheck*, sem gastar cota |
+| `install.sh` · `desinstalar.sh` | Ligam e desligam tudo na máquina: simulam por padrão, fazem backup e não apagam o que é seu |
+| `install/mesclar-hooks.ts` | Acrescenta os hooks do brain ao `~/.claude/settings.json` **sem perder** os que já existem (por exemplo, os do Orca) |
+| `install/claude-hooks.json` | O modelo dos hooks; o instalador troca `<CAMINHO_DO_REPO>` pelo caminho real |
+| `install/rclone-*` | Unidade e timer do systemd e o filtro do `rclone bisync` (sincronização com o celular) |
+| `migrar.ts` | Copia as notas antigas (`notes/`) para o vault central, uma vez |
+
+> Tudo que sabe **onde os dados da busca estão guardados** vive em `store.ts`. Trocar JSON
+> por um banco um dia significa reescrever esse arquivo e mais nada. Do mesmo modo, tudo
+> que sabe **onde o vault está** vive em `src/vault/paths.ts`.
 
 ---
 
@@ -151,26 +271,38 @@ ele acontece **antes**, uma vez só, e o resultado é guardado, cada pergunta é
 | Buscar em um projeto ou em todos | dizendo o projeto, ou não dizendo |
 | Perguntar sobre um período | *"o que decidimos em julho?"* |
 | Editar notas no editor | a busca acompanha sozinha, sem comando |
-| **Fechar o dia sem perder nada** | dizendo *"é isso por hoje"* — o Claude revisa a conversa, checa o que já está registrado e oferece gravar o resto |
-| **Ligar a captura num projeto** | *"instala a regra de registro aqui"* — o bloco vai para o `CLAUDE.md` dele |
+| **Fechar o dia sem perder nada** | não precisa fazer nada: ao fechar a sessão, o hook grava o log do dia e reescreve o `estado.md`. Decisões e aprendizados viram propostas para você aprovar |
+| **Abrir uma sessão já sabendo onde parou** | abrir o Claude Code na pasta de um projeto registrado: o `estado.md` dele é injetado sozinho |
+| **Ver o que fazer** | abrir o `Início.md` no Obsidian: projetos, o que está esfriando, pendências, agenda e saúde |
+| **Anotar uma pendência do celular** | falar com a Siri ou usar o Atalho; a linha cai em `caixa.md`, e o motor classifica e, se tiver data, agenda |
+| **Receber a iniciativa do sistema** | no máximo 2 e-mails por dia, só com ação (rascunho de roadmap pronto, projeto parado, reunião amanhã) |
 
 ### Por baixo
 
 | Recurso | O que resolve |
 |---|---|
 | **Vaults por projeto** | Sem isso, "por que Postgres?" traria um projeto que adotou e outro que descartou, na mesma resposta |
+| **Vault central** | A pasta `~/second-brain`, aberta no Obsidian: um lugar só com uma subpasta por projeto, o painel e a caixa. Tem git local, sem remote |
+| **`estado.md`** | O resumo vivo de um projeto em ~30 linhas: onde parei, próximo passo, o que está em aberto. É o que você lê no painel e o que o agente recebe ao abrir a sessão |
+| **Hook** | Um comando que o Claude Code roda sozinho em certos momentos (abrir ou fechar uma sessão). É assim que o registro acontece sem você pedir |
+| **Automação do Orca** | Uma tarefa agendada (como o cron) que o Orca executa. Aqui, cada uma tem um *precheck* |
+| **Precheck** | O teste rápido que roda antes do agente: se não há novidade, o agente nem acorda e não gasta cota |
+| **Caixa** | O `caixa.md`: onde as pendências caem cruas, vindas do celular, antes de serem classificadas |
+| **Ritual** | O ciclo semanal de um projeto com reunião: rascunho do roadmap, cutucada no meio e resumo na véspera |
 | **Indexação incremental** | Editar uma nota custa 0,5s em vez de reprocessar tudo |
 | **Frescor automático** | O índice se atualiza antes de responder; nunca devolve texto velho |
 | **Front-matter** | Data e status nas notas: habilita filtro por período e alerta de decisão revista |
 | **Escrita restrita** | Notas suas nunca são gravadas dentro do repositório de um cliente |
-| **Ritual de captura** | Uma instrução no `CLAUDE.md` do projeto, instalada pelo `add_vault`, faz o registro acontecer sem você pedir |
+| **Captura por hook** | O hook de fim de sessão (`brain hook session-end`) faz o registro acontecer sem você pedir. Substituiu a regra escrita no `CLAUDE.md` |
 | **Revisão antes de gravar** | `review_decisions` mostra as notas parecidas que já existem, para não encher o acervo de repetição |
 | **Prova de qualidade** | 39 perguntas com gabarito; toda mudança na busca é medida |
 
-**Vaults ativos:** `taskflow` (15 trechos, exemplo) · `dev-second-brain` (69) ·
-`grupo03` (1.544, projeto real)
+**Vaults de busca:** `taskflow` (15 trechos, dado de teste do eval, ainda no `vaults.json`) e
+um por projeto registrado no vault central (`dev-second-brain`, `grupo03`, ...). Cada
+`projetos/<slug>/` do `~/second-brain` vira um vault de busca automaticamente.
 
-**Captura ligada em:** `dev-second-brain` · `grupo03`
+**Captura ligada em:** todo projeto registrado no vault central, pelo hook global. Para
+registrar um projeto novo: `brain projetos add <slug> --repo <caminho>`.
 
 ---
 
@@ -182,14 +314,16 @@ Ordenado por **quanto destrava**, não por quanto é interessante.
 
 | | Ideia | O que é |
 |---|---|---|
-| ✅ | **Captura de fim de sessão** | Feito em 2026-08-14. Regra no `CLAUDE.md` + `review_decisions` |
-| 🎯 | **Ingestão de fontes extensas** | Apontar para documentação grande e quebrar em várias notas temáticas. **Candidata ao próximo passo** |
+| ✅ | **Captura de fim de sessão** | Feita em 2026-08-14 com uma regra no `CLAUDE.md`; **substituída em 2026-12-02** pelo hook global de fim de sessão, que grava o log sem depender de ninguém lembrar |
+| ✅ | **Captura pelo celular** | Atalho do iPhone → `caixa.md` → classificação automática |
+| ⬜ | **Ingestão de fontes extensas** | Apontar para documentação grande e quebrar em várias notas temáticas. Continua no catálogo, sem urgência |
 
 ### 🧭 Confiança e organização
 
 | | Ideia | O que é |
 |---|---|---|
-| 🎯 | **Vault automático pelo diretório** | Deduzir o projeto pela pasta onde você está, sem precisar dizer. **Candidata ao próximo passo** |
+| ✅ | **Vault automático pelo diretório** | Resolvido para o Claude Code: o hook descobre o projeto pela pasta atual |
+| 🔭 | **Sugestões de melhoria por projeto** | Parte da Fase 5 do design que ainda não tem código: o painel propor uma ideia útil por semana. Depende de existir acervo, então só depois do primeiro mês |
 | ⬜ | **Contexto hierárquico no trecho** | Cada trecho carregar o caminho completo de títulos (`Decisão banco > Alternativas > MongoDB`) |
 
 ### 🖥️ Interface
@@ -224,9 +358,39 @@ Registradas para não serem rediscutidas do zero. Cada uma tem a alternativa des
 | **Quem redige a resposta** | o próprio Claude Code, via MCP | sem chave de API, sem custo extra, disponível em qualquer pasta | API paga, modelo local de geração |
 | **Organização** | um vault por projeto | isolamento é questão de **corretude**, não de arrumação | tudo num índice só |
 | **Interface** | conversa no terminal | já existe e funciona; app fica opcional | app web, Electron, Tauri |
-| **Captura** | regra escrita no `CLAUDE.md`, instalada pelo `add_vault` | zero código, testável na hora; o gatilho fica em sinais que o Claude consegue observar | hook do Claude Code (adiado, não descartado) |
+| **Captura** _(superada em 2026-12-02)_ | regra escrita no `CLAUDE.md`, instalada pelo `add_vault` | zero código, testável na hora; o gatilho fica em sinais que o Claude consegue observar | hook do Claude Code, na época adiado. **Hoje é ele que vale**, veja a tabela abaixo |
 | **Formato da nota** | uma nota por decisão | um trecho que mistura assuntos não casa forte com pergunta nenhuma | nota-diário de sessão |
 | **Duplicatas** | mostrar as notas vizinhas e deixar o Claude julgar | medido: decisão ausente do acervo ainda pontua ~0,52 — não existe limiar que separe | limiar automático de duplicata |
+
+**Centro de trabalho** (decididas em 2026-12-02; o raciocínio completo está no
+[design](superpowers/specs/2026-12-02-centro-de-trabalho-design.md)):
+
+| Tema | Decisão | Por quê | Descartado |
+|---|---|---|---|
+| **Onde roda o motor** | o notebook; o celular só captura e lê | o motor precisa enxergar o Orca, o Ollama e os repositórios, que só existem aqui | rodar na nuvem (não veria os repos sem push e levaria dados pessoais para o GitHub); e-mail como única ponte (sem painel no celular) |
+| **Onde ficam as notas** | vault central `~/second-brain`, uma pasta por projeto (`projeto.md`, `estado.md`, `log/`, `decisoes/`, `aprendizados/`) | as notas espalhadas dentro dos repositórios não eram lidas por ninguém; o painel e o celular precisam de um lugar só | manter `notes/` em cada repo; um vault de busca por repositório |
+| **Versionar o vault** | git **local, sem remote**; o motor faz um commit depois de cada mudança | é o que sustenta "o git desfaz erros" no `estado.md`; sem remote, nada pessoal vai para o GitHub | vault sem versionamento; repositório privado no GitHub |
+| **Quem manda no registro de projetos** | o `projeto.md` de cada projeto; o `vaults.json` fica só para o indexador e para o dado de teste do eval | editável no Obsidian e no celular, e uma informação em dois lugares sempre diverge | `vaults.json` como fonte única; duplicar nos dois |
+| **Captura** | automática; a curadoria vem depois. O hook de fim de sessão grava o log; a revisão transforma o log em propostas | aprovar na hora dependia de você estar presente, e não aconteceu (a regra no `CLAUDE.md` do grupo03 rendeu zero notas). **Substitui a captura por regra escrita** | a regra no `CLAUDE.md` dos repositórios, que ficou superada |
+| **O que precisa de aprovação** | `estado.md` é reescrito **sem** aprovação; decisões e aprendizados entram **com** aprovação | o estado é refeito a cada sessão e o git desfaz o erro; o acervo permanente precisa de curadoria, senão a busca se enche de ruído | aprovar tudo (você vira o gargalo); não aprovar nada (o acervo apodrece) |
+| **Contexto para os agentes** | Claude Code: hook global que injeta o `estado.md` do projeto da pasta atual. Outras CLIs (Codex, agy, Copilot): uma instrução **global** de cada uma ("rode `brain estado`") | economiza tokens (~30 linhas em vez de reler o repositório) e não altera nenhum repositório, nem os de grupo ou de trabalho | uma regra dentro de cada repositório; injetar o vault inteiro |
+| **MCP ou CLI** | MCP para os agentes **em conversa**; CLI `brain` para automações e hooks | o custo de token vem do que entra no contexto, não do transporte; hooks e timers são scripts e chamam CLI com naturalidade | tudo por MCP; tudo por CLI |
+| **Quem agenda os jobs** | as **automações do Orca**, cada uma com um *precheck* que só deixa o agente rodar se houver novidade | o Google já está conectado ao Orca (zero credencial nova), os jobs aparecem num lugar visível e o precheck economiza a cota. Troca assumida: só rodam com o Orca aberto | systemd + `claude -p` + SMTP (credenciais próprias e invisível no Orca) |
+| **Jobs sem agente** | rodam inteiros no precheck, que termina com `exit 1` para o Orca não acordar o agente | painel, resumo e hoje são só código; gastar uma sessão de modelo neles seria desperdício | pedir ao agente que rode o comando |
+| **Sincronização com o iPhone** | Dropbox grátis + plugin Remotely Save no iPhone + `rclone bisync` no notebook (único uso do systemd) | custo zero e confiável; o `.git/` e o `.brain/` ficam fora da sincronização | iCloud via rclone (sem cliente oficial no Linux e o token expira em 30 dias, quebraria calado); Git no celular (instável, push pago); Syncthing (sem app oficial para iOS); Obsidian Sync (pago) |
+| **Captura do celular** | um Atalho do iPhone acrescenta uma linha a `caixa.md`; o motor classifica depois | não precisa abrir o Obsidian; como a caixa só recebe linhas acrescentadas, quase não há conflito de sincronização | digitar no Obsidian do celular; o bloco de notas |
+| **E-mail** | todo job deixa o aviso numa **fila**; só o `resumo` envia, às 12h e 19h, e só se houver ação | garante o teto de 2 por dia (anti-objetivo: e-mail demais) | cada job enviar o seu |
+| **Datas** | vão para o Google Calendar (sem duplicar evento); ações, para o e-mail | são os canais que você já olha, e a agenda aparece na barra do sistema | criar um canal novo |
+| **Ritual semanal** | ancorado no dia da reunião do projeto: rascunho do roadmap depois da reunião, cutucada se não houve commit no meio do ciclo, resumo na véspera | o hábito que funcionava morreu por falta de gatilho. O rascunho vai para o vault; publicar no site da IC continua sendo um pedido seu | roadmap só quando você pede; publicar o rascunho sozinho |
+| **O que é "esfriando"** | projeto ativo cuja última atividade (commit do repo ou log do vault, o que for mais recente) passou do `ritmo` | vem do git, então não depende de você anotar nada | marcar à mão |
+| **Falhas** | cada job grava o resultado em `.brain/saude.json`; o painel mostra; sem o Ollama a busca cai para o plano B lexical | o `bge-m3` já sumiu uma vez e ninguém percebeu | falhar calado; falhar com erro |
+| **Concorrência** | trava entre processos por nome (`mkdir` atômico) em volta do painel, dos commits e de cada projeto | dois jobs ao mesmo tempo chegaram a apagar um ao outro e a colidir no `index.lock` do git | confiar que nunca coincidem |
+| **Hooks que nunca travam** | `session-end` devolve o controle na hora e faz o trabalho pesado num processo destacado; a leitura do stdin tem tempo limite; `BRAIN_HOOKS_DISABLED` corta a recursão | um hook lento ou que dispara outra sessão atrapalharia todo o uso do Claude Code | resumir dentro do hook; deixar a recursão acontecer |
+| **Instalar** | `install.sh` **simula por padrão**; só altera com `--aplicar`; faz backup de todo arquivo que mudar; é idempotente; `desinstalar.sh` desfaz | mexe em configuração real (`~/.claude/settings.json`, systemd, Orca), então o erro precisa ser barato de ver e de desfazer | instalador que aplica direto; um passo a passo para copiar e colar |
+| **Hooks do Claude Code** | **mescla** no `settings.json`: preserva as entradas existentes de todos os eventos, acrescenta só se o comando ainda não está lá, valida o JSON e grava de forma atômica | o arquivo já tem hooks do Orca, e perdê-los quebraria outra ferramenta calado | sobrescrever o arquivo; editar com `sed` |
+| **O que o instalador não faz** | não instala programas e não apaga nada seu. O que falta vira aviso com o comando para você rodar | instalar `pacman`, Ollama e rclone é decisão da máquina, não do repositório | instalar tudo sozinho |
+| **Testar o instalador** | num HOME temporário (`--home`) com `orca`, `rclone`, `ollama`, `claude` e `systemctl` **falsos** no PATH | prova que a simulação não altera nada e que rodar duas vezes não duplica, sem encostar na máquina real | testar no HOME de verdade |
+| **Privacidade** | as notas pessoais ficam no Dropbox sem criptografia na primeira versão; o `claude -p` envia trechos à Anthropic, como o Claude Code já faz; embeddings e busca seguem locais | criptografar exigiria o notebook descriptografar também. O `projeto.md` aceita `sincronizar: false` para casos futuros | criptografia desde o início |
 
 ### Quando trocar de armazenamento
 
@@ -386,6 +550,13 @@ Todo termo técnico usado neste documento e nas nossas conversas.
 | **MRR** | Nota média que premia posição: 1º lugar vale 1,0; 2º vale 0,5; 3º vale 0,33 |
 | **Separação** | A distância entre o pior acerto e o melhor falso positivo. Negativa = os dois se misturam |
 | **Controle negativo** | Pergunta sobre assunto que não existe no acervo, usada para testar se a busca sabe dizer "não sei" |
+| **Vault central** | A pasta `~/second-brain`, aberta no Obsidian: um lugar só com uma subpasta por projeto, o painel e a caixa. Tem git local, sem remote |
+| **`estado.md`** | O resumo vivo de um projeto em ~30 linhas: onde parei, próximo passo, o que está em aberto. É o que você lê no painel e o que o agente recebe ao abrir a sessão |
+| **Hook** | Um comando que o Claude Code roda sozinho em certos momentos (abrir ou fechar uma sessão). É assim que o registro acontece sem você pedir |
+| **Automação do Orca** | Uma tarefa agendada (como o cron) que o Orca executa. Aqui, cada uma tem um *precheck* |
+| **Precheck** | O teste rápido que roda antes do agente: se não há novidade, o agente nem acorda e não gasta cota |
+| **Caixa** | O `caixa.md`: onde as pendências caem cruas, vindas do celular, antes de serem classificadas |
+| **Ritual** | O ciclo semanal de um projeto com reunião: rascunho do roadmap, cutucada no meio e resumo na véspera |
 | **Indexação incremental** | Reprocessar só o que mudou, comparando uma impressão digital (hash) de cada trecho |
 
 ---
@@ -395,6 +566,9 @@ Todo termo técnico usado neste documento e nas nossas conversas.
 | Assunto | Arquivo |
 |---|---|
 | Como instalar e usar no dia a dia | `README.md` |
+| Por que o centro de trabalho é assim | `docs/superpowers/specs/2026-12-02-centro-de-trabalho-design.md` |
+| Ligar o celular (Dropbox, Remotely Save, Atalho) | `docs/guias/celular.md` |
+| O que o instalador faz e como desfazer | `scripts/install.sh` · `scripts/desinstalar.sh` |
 | Decisões do MVP com o histórico completo | `docs/mvp.md` |
 | As perguntas da prova de qualidade | `eval/questions.json` |
 | Quais pastas alimentam cada projeto | `vaults.json` |

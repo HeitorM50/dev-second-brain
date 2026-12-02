@@ -1,25 +1,278 @@
 # dev-second-brain
 
-**AI Second Brain for Developers** — um segundo cérebro que preserva o contexto de projetos e responde, em linguagem natural, perguntas sobre decisões passadas.
+**Um centro de trabalho que toma a iniciativa**, no Obsidian, para você e para os seus agentes (Claude Code, Codex, Gemini, Copilot, os workers do Orca).
 
-Você conversa com o Claude Code normalmente. Quando a pergunta é sobre algo que já foi decidido, ele consulta suas notas e responde citando de onde tirou. Quando você decide algo novo, ele oferece anotar — e, ao fim do trabalho, revisa a conversa atrás do que ficou para trás.
+Quem toca vários projetos ao mesmo tempo conhece o problema: **tudo depende de lembrar de começar**. O projeto sem prazo esfria sem ninguém perceber, a sessão nova abre com "como a gente tinha parado?", a ideia do celular some no bloco de notas. Este sistema existe para você não precisar lembrar:
 
-> _"o que a gente decidiu sobre o banco no TaskFlow e por quê?"_
-> _"anota aí que vamos usar sessão própria em vez de Auth0, por causa do custo por usuário"_
-> _"é isso por hoje"_ → ele levanta as decisões da conversa e pergunta o que guardar
+- **registra** o que aconteceu em cada projeto, sem você pedir;
+- **sabe onde cada projeto parou** e entrega isso ao agente quando a sessão abre;
+- **mostra o que fazer**: um painel com os projetos, o que está esfriando, as pendências e a agenda;
+- **cutuca pelos canais que você já olha**: Google Calendar para datas, um e-mail curto (no máximo 2 por dia) para ações;
+- **recebe pendências do celular**, falando com a Siri;
+- **responde "por que decidimos X?"**, citando a nota de onde tirou (a busca semântica, que foi o começo do projeto).
 
-Busca e embeddings rodam **inteiramente na sua máquina**. Não há chave de API, mensalidade nem serviço externo na indexação.
+> _"o que a gente decidiu sobre o banco no TaskFlow e por quê?"_ → o Claude Code consulta suas notas e cita a fonte.
+> _(abrir o Claude Code na pasta de um projeto)_ → ele já começa sabendo onde você parou.
+> _"Anotar pendência: entregar o relatório na sexta"_ (para a Siri) → aparece classificada no painel e na agenda.
+
+A busca e os embeddings rodam **inteiramente na sua máquina**: sem chave de API, sem mensalidade, sem serviço externo na indexação.
 
 ---
 
 **Sumário**
 
-- [Parte 1 — Como funciona por dentro](#parte-1--como-funciona-por-dentro) (técnico)
-- [Parte 2 — Como usar no dia a dia](#parte-2--como-usar-no-dia-a-dia) (sem jargão)
+- [Parte 1 — O centro de trabalho](#parte-1--o-centro-de-trabalho): o que é, instalação, dia a dia, comandos
+- [Parte 2 — A busca por dentro](#parte-2--a-busca-por-dentro) (técnico)
+- [Parte 3 — A busca no dia a dia](#parte-3--a-busca-no-dia-a-dia) (sem jargão)
+
+Para o mapa de decisões, o estado atual e o que fazer a seguir: [`docs/arquitetura.md`](docs/arquitetura.md). Para o raciocínio por trás do desenho: [`docs/superpowers/specs/2026-12-02-centro-de-trabalho-design.md`](docs/superpowers/specs/2026-12-02-centro-de-trabalho-design.md).
 
 ---
 
-# Parte 1 — Como funciona por dentro
+# Parte 1 — O centro de trabalho
+
+## A ideia central
+
+> **Os arquivos `.md` são a fonte da verdade. Todo o resto é derivado deles.**
+
+O vault (`~/second-brain`) é uma pasta de arquivos de texto que o Obsidian abre. O índice da busca, o painel e os e-mails são **derivados** desses arquivos e podem ser refeitos. Se o motor quebrar, suas notas continuam lá, legíveis sem programa nenhum.
+
+E uma regra de desenho que explica as outras: **o sistema nunca pode depender de você lembrar de abrir, rodar ou alimentar algo**. Foi exatamente isso que matou os hábitos anteriores. Por isso quase tudo aqui acontece por *gatilhos* (hooks, horários) e não por comandos que você precisa lembrar de digitar.
+
+## O fluxo
+
+```mermaid
+flowchart LR
+    subgraph ENTRADA["✍️ ENTRADAS (sem você lembrar)"]
+        SES["sessão do<br/>Claude Code"]
+        WRK["workers<br/>do Orca"]
+        CEL["celular<br/>Atalho do iPhone"]
+    end
+
+    subgraph VAULT["📁 ~/second-brain (git local)"]
+        LOG["log do dia"]
+        EST["estado.md"]
+        REV["propostas<br/>revisao-pendente.md"]
+        ACE["acervo<br/>decisoes/ e aprendizados/"]
+        CAI["caixa.md → pendencias.md"]
+        PAI["Início.md<br/>(painel)"]
+    end
+
+    SES -- "hook ao fechar" --> LOG
+    SES -- "hook ao fechar" --> EST
+    WRK --> LOG
+    LOG -- "captura → log → revisão" --> REV
+    REV -- "você marca [x]" --> ACE
+    ACE --> BUS["🔎 busca (MCP)"]
+    EST -- "estado → sessão" --> PROX["próxima sessão<br/>já sabe onde parou"]
+    EST --> PAI
+    CEL --> CAI
+    CAI --> PAI
+    CAI -- "tem data" --> CAL["📅 Google Calendar"]
+    PAI -- "avisos" --> MAIL["📧 e-mail 12h e 19h<br/>(só com ação)"]
+
+    style VAULT fill:#1a3a52,stroke:#4a9eda,color:#fff
+```
+
+Lendo o diagrama em quatro frases:
+
+1. **Captura → log → revisão → acervo.** Ao fechar uma sessão, um hook grava um resumo no log do dia. À noite, um agente lê o log novo e **propõe** decisões e aprendizados. Você aprova marcando `[x]` no Obsidian, e só então viram notas permanentes (e entram na busca).
+2. **Estado → sessão.** Além do log, o hook reescreve o `estado.md` do projeto (onde parei, próximo passo, o que está em aberto). Na próxima vez que você abrir o Claude Code naquela pasta, ele recebe esse estado sozinho.
+3. **Painel.** O `Início.md` junta tudo: projetos, o que está esfriando (sem commit ou log além do ritmo combinado), pendências, agenda de hoje e uma linha de saúde dos jobs.
+4. **E-mail e calendário.** Datas viram eventos no Google Calendar. Avisos que pedem ação entram numa fila, e um único e-mail por horário (12h e 19h) leva tudo, **só se houver algo a fazer**.
+
+### Por que cada decisão de captura é diferente
+
+O sistema trata coisas diferentes de formas diferentes de propósito:
+
+| O que | Como é tratado | Por quê |
+|---|---|---|
+| **Log do dia** | gravado automaticamente, só acrescenta | é matéria-prima barata; perder um pouco não dói |
+| **`estado.md`** | reescrito automaticamente, **sem** pedir aprovação | muda toda sessão, e o git do vault desfaz qualquer erro |
+| **Decisões e aprendizados** | viram **proposta**; você aprova | é o acervo permanente; sem curadoria, a busca se enche de ruído |
+| **Pendências** | classificadas automaticamente | você só quer vê-las no lugar certo |
+
+## O que roda sozinho
+
+Depois de instalado, você não dispara nada disto:
+
+| O que | Quando | Para que serve |
+|---|---|---|
+| Hook de **início** de sessão | ao abrir o Claude Code num projeto registrado | injeta o `estado.md` e as propostas pendentes |
+| Hook de **fim** de sessão | ao fechar a sessão | grava o log do dia e reescreve o `estado.md` |
+| `brain-painel` | todo dia às 07:00 | regenera as seções automáticas do `Início.md` |
+| `brain-hoje` | todo dia às 07:05 | agenda de hoje e amanhã no painel |
+| `brain-caixa` | a cada 30 min, das 7h às 23h, se houver pendência nova | classifica a caixa; cria evento se tiver data |
+| `brain-revisao-propor` | todo dia às 20:00, se houver log novo | propõe decisões e aprendizados |
+| `brain-revisao-aplicar` | a cada 15 min | grava as propostas que você marcou `[x]` |
+| `brain-roadmap` | todo dia às 07:10; só age depois da reunião do projeto | rascunha o roadmap da semana |
+| `brain-ritual-verificar` | 11:50 e 18:50 | põe na fila a cutucada (projeto parado no meio do ciclo) ou o resumo da véspera |
+| `brain-resumo` | 12:00 e 19:00 | envia **um** e-mail com a fila, só se houver ação |
+| `rclone-sync.timer` (systemd) | a cada 5 min | sincroniza o vault com o Dropbox, ponte para o iPhone |
+
+As `brain-*` são **automações do Orca**: rodam enquanto o Orca estiver aberto. Cada uma tem um *precheck*, um teste rápido que decide se o agente precisa mesmo acordar. Os jobs sem agente (painel, resumo, hoje) rodam inteiros dentro do precheck, sem gastar cota do modelo. O motivo dessa escolha está em [`docs/arquitetura.md`](docs/arquitetura.md), seção 5.
+
+## Instalação
+
+### O que você precisa ter
+
+| Programa | Para quê | Se faltar |
+|---|---|---|
+| `node` e `git` | rodar o motor e versionar o vault | `sudo pacman -S nodejs npm git` |
+| `ollama` + modelo `bge-m3` | transformar texto em vetor (busca) | `ollama pull bge-m3`. Sem ele a busca cai para o plano B, por palavras |
+| `rclone` | sincronizar o vault com o celular | `sudo pacman -S rclone` |
+| `orca` | agendar as automações | instale o Orca e registre o CLI no PATH |
+| `claude` | os hooks e o servidor MCP | instale o Claude Code |
+
+O instalador **confere** tudo isso, mas **não instala nada**: o que faltar vira um aviso com o comando para você rodar.
+
+### Passo a passo
+
+```bash
+git clone https://github.com/HeitorM50/dev-second-brain.git
+cd dev-second-brain
+npm install
+
+scripts/install.sh                                  # 1º: só simula, nada é alterado
+scripts/install.sh --aplicar --email voce@exemplo.com   # 2º: aplica de verdade
+```
+
+**Sempre rode primeiro sem `--aplicar`.** O instalador mexe em configuração real (o `~/.claude/settings.json`, que já tem hooks de outras ferramentas, o systemd de usuário, as automações do Orca), então ele foi desenhado para o erro ser barato de ver e de desfazer:
+
+| Garantia | O que significa na prática |
+|---|---|
+| **Simula por padrão** | sem `--aplicar`, ele só diz o que faria (`[faria]`) |
+| **Idempotente** | rodar de novo não duplica nada; o que já está certo aparece como `[ok]` |
+| **Backup de tudo que altera** | cada arquivo mudado ganha uma cópia `.bak-<data>` ao lado |
+| **Não apaga o que é dos outros** | os hooks do Orca no `settings.json` continuam lá; o instalador só **acrescenta** os dele |
+| **Reversível, com registro de propriedade** | o instalador anota em `~/.config/second-brain/instalacao.json` exatamente o que **ele** criou ou alterou (link, hooks, unidades com hash, automações, blocos, backups). `scripts/desinstalar.sh --aplicar` remove **só** o que está nesse registro |
+
+O que ele faz, em ordem (cada passo imprime `[ok]`, `[faria]`, `[pulado: motivo]` ou `[aviso]`):
+
+| # | Passo | Detalhe |
+|---|---|---|
+| 1 | Dependências | confere `node`, `git`, `ollama` com `bge-m3`, `rclone` e `orca` |
+| 2 | Comando `brain` | link `~/.local/bin/brain` → `bin/brain` (não troca um link que já aponta para outro lugar) |
+| 3 | Vault e migração | `brain init` cria `~/second-brain` com git local; `migrar.ts` copia as notas antigas. Os dois são idempotentes |
+| 4 | E-mail | com `--email`, grava o destinatário em `~/second-brain/.brain/config.json`. **O e-mail nunca vai para o repositório** |
+| 5 | Hooks do Claude Code | **mescla** os hooks do brain no `~/.claude/settings.json`, preservando as entradas existentes |
+| 6 | Sincronização | copia as unidades do systemd e **só habilita o timer se o remoto do rclone existir** |
+| 7 | Automações | registra as `brain-*` no Orca (as que já existem são puladas) |
+| 8 | Outras CLIs | escreve um bloco entre marcadores na instrução global de cada CLI listada em `scripts/install/agents-global.paths`, sem tocar no resto do arquivo |
+| 9 | MCP | confere se o `dev-second-brain` está no Claude Code; se não, imprime o comando para registrar |
+| 10 | Resumo | o que foi feito e o que falta você fazer à mão |
+
+> **Por que `settings.json` é mesclado e não sobrescrito?** Porque ele é compartilhado: o Orca grava os hooks dele ali. Perder uma entrada quebraria outra ferramenta sem aviso. A mescla lê o JSON, acrescenta só o que falta, **valida** o resultado e grava de forma **atômica** (arquivo temporário + renomear), então uma falha no meio nunca deixa o arquivo pela metade.
+
+### O que só você pode fazer à mão
+
+1. **Ligar o celular** (uma vez): criar o Dropbox, instalar o Remotely Save no Obsidian do iPhone, criar o Atalho "Anotar pendência" e configurar o remoto do `rclone`. Passo a passo em [`docs/guias/celular.md`](docs/guias/celular.md). Depois rode `scripts/install.sh --aplicar` de novo para o timer do sync ser habilitado.
+2. **Reiniciar o Claude Code**, para ele ler os hooks novos.
+3. **Deixar o Orca aberto**: as automações só rodam enquanto ele estiver aberto.
+4. **Abrir `~/second-brain` como vault no Obsidian.**
+5. **Registrar o servidor MCP**, se o passo 9 avisar. O comando que ele imprime é este:
+
+```bash
+claude mcp add -s user dev-second-brain -- \
+  "$PWD/node_modules/.bin/tsx" "$PWD/src/mcp-server.ts"
+```
+
+### Desinstalar
+
+```bash
+scripts/desinstalar.sh              # simula
+scripts/desinstalar.sh --aplicar    # desfaz
+```
+
+Desfaz o link do `brain`, os hooks, as unidades do systemd, as automações e os blocos nas instruções das outras CLIs, mas **só o que o instalador registrou**. O que já existia antes da instalação (o mesmo link, um hook idêntico, unidades iguais, uma automação com o mesmo nome, um arquivo que já tinha o bloco) nunca entra no registro e, portanto, nunca é removido. Antes de apagar qualquer arquivo ele faz backup (`.bak-<data>` ao lado). **Sem o registro, a desinstalação só lista o que faria e não remove nada.** **Nunca apaga o vault**: suas notas, o log e o estado ficam. O que você editou depois de instalar (uma unidade do systemd alterada, um link que aponta para outro lugar) também fica, com um aviso.
+
+### Testar sem risco: `--home`
+
+Os dois scripts aceitam `--home <pasta>`, que troca o seu HOME inteiro por uma pasta de teste. Foi assim que o instalador foi testado (`tests/instalador-*.test.ts`, com `orca`, `rclone`, `ollama`, `claude` e `systemctl` falsos no PATH). Com `--home`, o systemd e o Orca reais só são tocados se você definir `BRAIN_SYSTEMCTL` e `ORCA_BIN`.
+
+```bash
+scripts/install.sh --home "$(mktemp -d)"     # simulação completa num HOME descartável
+```
+
+## Uso no dia a dia
+
+Quase nada. Esse é o objetivo. A rotina:
+
+**De manhã.** Abra o `Início.md` no Obsidian (ou no celular). Ele diz o que tem hoje, quais projetos estão esfriando e se alguma automação quebrou. Não precisa rodar nada.
+
+**Ao começar a trabalhar num projeto.** Abra o Claude Code na pasta dele. O estado é injetado sozinho; se houver propostas esperando aprovação, ele avisa ("tenho 3 propostas, aprova?"). Você pode começar direto de onde parou.
+
+**Ao parar.** Feche a sessão. O hook grava o log e atualiza o estado em segundo plano. Nada a fazer.
+
+**Revisar as propostas.** Abra `revisao-pendente.md` e marque `[x]` no que vale guardar (ou `[-]` no que deve ser descartado). Em até 15 minutos viram notas em `decisoes/` ou `aprendizados/`. Quando uma proposta se parece com uma nota que já existe, ela vem anotada.
+
+**Pendência que surgiu longe do computador.** Use o Atalho do iPhone ("Anotar pendência"; funciona pela Siri, por um widget ou pelo botão de Ação). Se tiver data ("entregar o relatório sexta"), vai para o Google Calendar sozinha.
+
+**Semana com reunião.** Se o projeto tem `reuniao: terça` no `projeto.md`, depois da reunião chega o aviso "rascunho do roadmap pronto, revise" (dentro do e-mail das 12h). Na véspera da próxima, o e-mail traz "feito / falta". Se não houve atividade no meio do ciclo, vem a cutucada.
+
+**Projeto novo.** Peça ao Claude ("adiciona esse projeto ao meu segundo cérebro") ou rode:
+
+```bash
+brain projetos add meu-projeto --repo ~/Projects/meu-projeto --ritmo semanal --reuniao terça
+```
+
+**Perguntar o que já foi decidido.** Do jeito de sempre, em qualquer pasta, conversando com o Claude Code. Veja a [Parte 3](#parte-3--a-busca-no-dia-a-dia).
+
+### Os comandos `brain`
+
+`brain --help` lista todos (cada comando é um arquivo em `src/brain/commands/`). Normalmente você não os digita: os hooks e as automações é que os chamam. Eles existem para você inspecionar e consertar.
+
+| Comando | O que faz |
+|---|---|
+| `brain init` | cria o vault e o git local (idempotente) |
+| `brain projetos` · `projetos add <slug> --repo <caminho> [--nome N] [--ritmo R] [--reuniao D]` | lista ou registra projetos |
+| `brain estado [slug]` · `estado <slug> --set` | mostra o `estado.md` (do projeto da pasta atual, se omitir o slug) ou o reescreve com o texto do stdin |
+| `brain log [slug] --titulo <t>` | acrescenta uma entrada ao log do dia (corpo no stdin) |
+| `brain hook session-start` · `session-end` | os hooks do Claude Code |
+| `brain painel` | regenera as seções automáticas do `Início.md` |
+| `brain esfriando [--json]` | quais projetos ativos passaram do ritmo, e há quantos dias |
+| `brain hoje` | agenda de hoje e amanhã no painel |
+| `brain caixa tem-novidade` · `pendentes [--json]` · `aplicar` | a caixa de pendências do celular |
+| `brain revisar tem-novidade` · `contexto <slug>` · `propor <slug>` · `aplicar` · `aprovar <id…>` · `descartar <id…>` | log → propostas → notas |
+| `brain fila add --assunto <t>` · `fila [list]` | a fila de e-mail |
+| `brain resumo [--enviar] [--dry-run]` | monta (e com `--enviar`, manda) o e-mail consolidado |
+| `brain ritual status <slug>` · `precisa-roadmap` · `contexto <slug>` · `salvar-roadmap <slug>` · `verificar` | o ritual semanal |
+
+Comandos do projeto (npm):
+
+```bash
+npm run ingest      # reconstrói os índices de todos os vaults de busca
+npm run ask -- "pergunta"                    # busca em todos os vaults
+npm run ask -- --vault taskflow "pergunta"   # busca em um só
+npm run eval        # mede a qualidade da busca
+npm run typecheck   # tsc --noEmit
+npm test            # a suíte inteira
+```
+
+### Variáveis de ambiente úteis
+
+| Variável | Efeito |
+|---|---|
+| `BRAIN_HOME` | onde fica o vault (padrão `~/second-brain`). **Todo teste usa uma pasta temporária** |
+| `BRAIN_HOOKS_DISABLED=1` | desliga os hooks (usado internamente para o resumo da sessão não disparar outro hook) |
+| `ORCA_BIN` | o executável do Orca usado pelas automações (padrão `orca`) |
+
+### Se algo der errado
+
+| Sintoma | O que fazer |
+|---|---|
+| O painel mostra um job com falha ou desatualizado | veja `~/second-brain/.brain/saude.json` e rode o comando do job à mão (`brain painel`, `brain caixa pendentes`, ...) |
+| A busca responde "por palavras" e avisa | o Ollama está parado ou sem o `bge-m3`: `sudo systemctl start ollama` e `ollama pull bge-m3` |
+| Sessão aberta e o estado não apareceu | a pasta não é de um projeto registrado (`brain projetos`), ou o Claude Code não foi reiniciado depois da instalação |
+| Nenhuma automação rodou | o Orca precisa estar aberto; confira em `orca automations list` |
+| O celular não sincroniza | `systemctl --user status rclone-sync.service` e o guia [`docs/guias/celular.md`](docs/guias/celular.md) |
+| Quer voltar atrás | `scripts/desinstalar.sh --aplicar`; os backups `.bak-<data>` ficam ao lado dos arquivos alterados |
+
+---
+
+# Parte 2 — A busca por dentro
+
+> Esta parte descreve o motor de busca semântica, que veio primeiro e continua sendo a base do acervo. O centro de trabalho (Parte 1) é o que alimenta e usa essa busca. Como as notas chegam até ela agora (vault central, hooks, revisão) está na Parte 1 e em [`docs/arquitetura.md`](docs/arquitetura.md).
 
 ## Visão geral
 
@@ -66,10 +319,12 @@ Dependências de produção: `@modelcontextprotocol/sdk` e `zod`. Só isso.
 | `src/store.ts` | **Fronteira de armazenamento**: gravar, carregar, hash, caches, similaridade e busca |
 | `src/frontmatter.ts` | Metadados das notas: data, status e decisões substituídas |
 | `src/notes.ts` | Criação de notas a partir de conversa: slug seguro e escrita restrita ao vault |
-| `src/mcp-server.ts` | Servidor MCP: expõe as cinco ferramentas ao Claude Code e gera o bloco de captura instalado nos projetos |
+| `src/mcp-server.ts` | Servidor MCP: expõe as cinco ferramentas ao Claude Code |
 | `src/ingest.ts` | CLI de indexação (casca fina sobre `indexer.ts`) |
 | `src/ask.ts` | CLI de busca, para depuração |
 | `src/eval.ts` | Avaliação da qualidade da busca |
+
+Os módulos do centro de trabalho (`src/vault/*`, `src/brain/*`, `src/health.ts`) e os scripts de instalação estão no mapa de [`docs/arquitetura.md`](docs/arquitetura.md), seção 2.
 
 `store.ts` concentra tudo que sabe onde os dados moram. Migrar para SQLite ou Postgres um dia significa reescrever esse arquivo e mais nada.
 
@@ -142,9 +397,9 @@ Consequência prática: **você edita uma nota no editor e pergunta em seguida �
 |---|---|---|
 | `list_vaults` | — | Nomes dos vaults indexados |
 | `search_notes` | `query`, `vault?`, `limit?`, `since?`, `until?` | Verifica frescor, embedda a pergunta e devolve os trechos mais próximos, com semelhança, termos em comum e origem. Sem `vault`, cruza todos |
-| `save_note` | `vault`, `title`, `content` | Cria `.md` na pasta `writeTo` do vault, com front-matter, e indexa na hora |
+| `save_note` | `vault`, `title`, `content` | Cria o `.md` em `projetos/<slug>/decisoes/` (ou na pasta `writeTo` de um vault do `vaults.json`), com front-matter, e indexa na hora |
 | `review_decisions` | `vault`, `decisions[]` | Recebe até 10 decisões candidatas de uma conversa, embedda em paralelo e devolve as **notas distintas** mais próximas de cada uma. Não julga duplicata — reporta para o Claude ler |
-| `add_vault` | `name`, `sources[]`, `exclude?`, `projectRoot?` | Registra um projeto novo: cria `notes/<name>` como pasta privada, grava em `vaults.json` com caminho relativo e indexa na hora se forem até 30 arquivos. Com `projectRoot`, instala também a regra de captura no `CLAUDE.md` do projeto |
+| `add_vault` | `name`, `repo`, `fontes?`, `nome?`, `ritmo?`, `reuniao?` | Registra um projeto no vault central (`projetos/<slug>/projeto.md` e `estado.md`) e cria seu vault de busca, com as decisões em `projetos/<slug>/decisoes/`. Valida o repositório e as pastas de documentação. **Não altera nenhum arquivo do repositório do projeto** |
 
 As descrições dessas ferramentas são parte do sistema, não documentação: é o texto delas que faz o Claude decidir quando acionar a busca e o que incluir numa nota. Mexer ali muda o comportamento.
 
@@ -152,24 +407,20 @@ O `review_decisions` desduplica **por arquivo**: pede à busca quatro vezes mais
 
 ## Captura de fim de sessão
 
-O `save_note` resolve *como* registrar, mas não *quando*. Na prática a decisão é tomada no meio do trabalho, o registro fica para depois, e depois nunca chega — o vault `grupo03` tinha 1.543 trechos indexados e **zero** notas criadas por conversa.
+O `save_note` resolve *como* registrar, mas não *quando*. Na prática a decisão é tomada no meio do trabalho, o registro fica para depois, e depois nunca chega: o vault `grupo03` chegou a ter 1.543 trechos indexados e **zero** notas criadas por conversa.
 
-A solução é uma instrução no `CLAUDE.md` do projeto, não código. O `add_vault` a instala quando recebe `projectRoot`:
+A primeira solução foi uma regra escrita no `CLAUDE.md` de cada projeto, instalada pelo `add_vault`. Ela foi **substituída** em 2026-12-02, porque dependia de o Claude lembrar de seguir a regra e de você estar presente para aprovar na hora, e na prática não funcionou.
 
-| Situação | Comportamento |
+Hoje o registro é feito por **hooks globais do Claude Code**, que não dependem de ninguém lembrar e não tocam em repositório nenhum:
+
+| Momento | O que acontece |
 |---|---|
-| `CLAUDE.md` não existe | cria com o bloco |
-| já existe | **acrescenta ao fim** — nunca sobrescreve |
-| já contém o bloco | não duplica; reporta que já estava lá |
-| vault já registrado | não recadastra, só instala a regra |
+| Ao **abrir** a sessão | `brain hook session-start` descobre o projeto pela pasta atual e injeta o `estado.md` dele (e avisa se há propostas esperando aprovação) |
+| Ao **fechar** a sessão | `brain hook session-end` devolve o controle na hora e, num processo destacado, resume a conversa com um modelo pequeno, grava o log do dia e reescreve o `estado.md` |
 
-`projectRoot` é opcional **de propósito**: isto escreve dentro do repositório de outro projeto, que pode ser de trabalho ou de um grupo. A descrição da ferramenta instrui o Claude a perguntar antes de preenchê-lo, e a presença do parâmetro é o consentimento. Sem ele, o bloco é apenas impresso como sugestão.
+Do log, uma automação diária extrai **propostas** de decisão e aprendizado (`revisao-pendente.md`), cada uma conferida contra as notas que já existem (o mesmo mecanismo do `review_decisions`). Você aprova marcando `[x]`. A regra de ouro de antes continua valendo: **uma nota por decisão**, nunca uma nota-diário, porque um trecho que mistura assuntos gera um vetor no meio do caminho entre eles e não casa forte com pergunta nenhuma.
 
-O ritual que o bloco instala: revisar a conversa → `review_decisions` para ver o que já existe → **uma chamada de `save_note` por decisão**, nunca uma nota-diário. Um trecho que mistura assuntos gera um vetor no meio do caminho entre eles e não casa forte com pergunta nenhuma.
-
-O gatilho são os dois momentos que o Claude consegue observar: um sinal explícito ("é isso por hoje") e o instante antes de um commit. Um hook do `Stop`/`SessionEnd` observaria o encerramento de verdade, mas mora fora do projeto e fica intrusivo se mal calibrado — ficou adiado, não descartado.
-
-⚠️ **Esta é a única funcionalidade que `npm run eval` não mede.** A suíte avalia busca, não captura.
+⚠️ **O que `npm run eval` não mede:** a captura. A suíte avalia busca, não registro; a captura é coberta pelos testes (`npm test`).
 
 ## Segurança da escrita
 
@@ -183,7 +434,7 @@ O título vem do modelo e vira nome de arquivo, então é sanitizado: `NFD` + re
 | `/etc/passwd` | `etc-passwd.md` |
 | `!!!???` | `nota.md` |
 
-A instalação da regra de captura é a **única** escrita fora deste repositório. Ela é opt-in via `projectRoot`, nunca sobrescreve arquivo existente e reconhece o próprio bloco pelo título para não empilhar cópias.
+Fora deste repositório, o sistema escreve em três lugares, todos com cuidado: o **vault** `~/second-brain` (que é dele, com git local para desfazer), o `~/.claude/settings.json` e as instruções globais das outras CLIs (só pelo instalador, que faz backup, **acrescenta** em vez de sobrescrever e é reversível). Nenhum repositório de projeto é alterado.
 
 ## Qualidade da busca — medida, não estimada
 
@@ -273,6 +524,8 @@ Sem isso, uma decisão revogada seria apresentada como se ainda valesse — a fa
 
 ## Configuração de vaults
 
+Há duas origens de vaults de busca, que `src/vaults.ts` junta: (1) cada projeto registrado no vault central (`~/second-brain/projetos/<slug>/`, com o repositório e as pastas de documentação extras declaradas no `projeto.md`), e (2) o `vaults.json` deste repositório, onde continua o `taskflow` (o dado de teste do `npm run eval`) e as entradas de antes da migração. O formato do `vaults.json`:
+
 ```json
 {
   "vaults": {
@@ -291,7 +544,7 @@ Sem isso, uma decisão revogada seria apresentada como se ainda valesse — a fa
 | `exclude` | não | Ignora qualquer caminho que contenha um destes trechos |
 | `writeTo` | para usar `save_note` | Onde notas novas são criadas. Deve ser uma das `sources` |
 
-## Comandos
+## Comandos da busca
 
 ```bash
 npm run ingest      # reconstrói os índices de todos os vaults
@@ -302,7 +555,9 @@ npm run eval -- --verbose
 npm run typecheck   # tsc --noEmit
 ```
 
-## Instalação
+## Instalação da busca (o mínimo)
+
+O jeito recomendado de instalar **tudo** é o `scripts/install.sh` da Parte 1. Para ligar só o servidor de busca, à mão:
 
 ```bash
 sudo systemctl start ollama
@@ -314,15 +569,15 @@ claude mcp add -s user dev-second-brain -- \
   "$PWD/node_modules/.bin/tsx" "$PWD/src/mcp-server.ts"
 ```
 
-Confira com `claude mcp list` — deve aparecer `✔ Connected`. Reinicie o Claude Code para as ferramentas ficarem disponíveis.
+Confira com `claude mcp list`: deve aparecer `✔ Connected`. Reinicie o Claude Code para as ferramentas ficarem disponíveis.
 
-Os caminhos internos são ancorados na localização dos arquivos (`import.meta.dirname`), não no diretório de trabalho — por isso o servidor funciona chamado de qualquer pasta.
+Os caminhos internos são ancorados na localização dos arquivos (`import.meta.dirname`), não no diretório de trabalho; por isso o servidor funciona chamado de qualquer pasta.
 
 ---
 
-# Parte 2 — Como usar no dia a dia
+# Parte 3 — A busca no dia a dia
 
-Sem jargão. Se a Parte 1 pareceu grega, comece por aqui.
+Sem jargão. Se a Parte 2 pareceu grega, comece por aqui. Isto cobre **perguntar e anotar conversando com o Claude Code**; o painel, o celular e os e-mails estão na Parte 1.
 
 ## O que essa ferramenta é, em uma frase
 
@@ -372,32 +627,34 @@ As anotações são arquivos `.md` comuns. Abra no editor que quiser, mude o que
 
 ## E se você esquecer de anotar?
 
-Esse era o furo da ferramenta, e é o que mudou agora.
+Esse era o furo da ferramenta, e foi o que mudou.
 
-Anotar custava uma frase — mas ainda custava **lembrar**. Na vida real a decisão é tomada no meio do trabalho, você pensa "depois eu anoto", e depois não chega nunca.
+Anotar custava uma frase, mas ainda custava **lembrar**. Na vida real a decisão é tomada no meio do trabalho, você pensa "depois eu anoto", e depois não chega nunca.
 
-Agora, quando você fala que está encerrando — *"é isso por hoje"*, *"pode parar"*, *"vamos commitar"* — o Claude faz sozinho:
+Agora você não precisa lembrar. Em todo projeto registrado:
 
-1. Relê a conversa e separa as decisões que você tomou.
-2. Confere quais delas **você já anotou antes**, para não criar nota repetida.
-3. Te mostra só o que sobrou e pergunta o que quer guardar.
-4. Grava **uma anotação para cada decisão**, com o motivo e o que foi descartado.
-
-Você só responde "essas duas" e segue a vida.
+1. Ao **fechar** a sessão, um hook grava o resumo do que foi feito e atualiza o estado do projeto.
+2. À noite, um agente lê esse resumo e **propõe** as decisões e aprendizados que valem guardar.
+3. Você abre `revisao-pendente.md` no Obsidian e marca `[x]` no que quer guardar (e `[-]` no que não quer).
+4. Em alguns minutos viram notas, com o motivo e o que foi descartado, e entram na busca.
 
 Três coisas que ele **não** faz, de propósito:
 
-- Não anota mudança boba: renomear variável, corrigir typo, ajustar formatação.
-- Não inventa. Se a conversa não teve decisão nenhuma, ele diz isso e para.
-- Não junta tudo numa anotação só de "resumo do dia" — cada decisão vira um arquivo, senão a busca piora para todas.
+- Não propõe mudança boba: renomear variável, corrigir typo, ajustar formatação.
+- Não inventa. Se o dia não teve decisão nenhuma, não há proposta.
+- Não junta tudo numa nota só de "resumo do dia": cada decisão vira um arquivo, senão a busca piora para todas.
 
-> Para isso funcionar num projeto, ele precisa estar ligado ali. É um pedido só: **"instala a regra de registro aqui"**. Detalhe no cenário 📝 abaixo.
+Anotar na hora continua valendo: *"anota que decidimos X porque Y"* funciona sempre, sem esperar a revisão.
+
+> Para isso funcionar num projeto, ele precisa estar **registrado**: *"adiciona esse projeto ao meu segundo cérebro"* (ou `brain projetos add`). É um pedido só, e não altera nada dentro do repositório dele.
 
 ## Onde ficam suas anotações
 
 Em pastas normais do seu computador, como arquivos de texto que qualquer editor abre. **Nada fica preso na ferramenta.**
 
-Cada projeto tem sua própria gaveta, chamada de **vault**. Isso não é frescura organizacional — se tudo ficasse junto, perguntar *"por que escolhemos Postgres?"* traria a resposta de três projetos misturados, um deles tendo decidido o contrário. A resposta viria confusa ou errada.
+Tudo mora no vault `~/second-brain`, com uma pasta por projeto (`projetos/<nome>/`). Dentro dela ficam o `estado.md` (onde você parou), o `log/` (o que foi acontecendo), as `decisoes/` e os `aprendizados/`.
+
+Cada projeto tem sua própria gaveta de busca, chamada de **vault**. Isso não é frescura organizacional: se tudo ficasse junto, perguntar *"por que escolhemos Postgres?"* traria a resposta de três projetos misturados, um deles tendo decidido o contrário. A resposta viria confusa ou errada.
 
 ## Passo a passo, por cenário
 
@@ -446,7 +703,7 @@ _Exemplo: você acabou de rodar `git init`._
 1. Crie o projeto normalmente.
 2. Adicione ao segundo cérebro logo no começo: **"adiciona esse projeto"**
 3. **Anote as decisões de base assim que tomá-las** — linguagem, banco, framework, estrutura de pastas. São justamente as que ninguém documenta e as que mais doem quando esquecidas.
-4. Peça **"instala a regra de registro aqui"** (próximo cenário) para não depender de lembrar.
+4. Não precisa de mais nada para não depender de lembrar: os hooks globais já registram o que acontece nas sessões (veja "E se você esquecer de anotar?").
 
 > As decisões de fundação são as que mais se esquece e as mais caras de reconstruir. Anotar "escolhi X em vez de Y por causa de Z" custa dez segundos no dia e economiza uma tarde daqui a um ano.
 
@@ -457,20 +714,18 @@ _Exemplo: você acabou de rodar `git init`._
 **Objetivo:** parar de precisar lembrar de anotar.
 
 1. Adicione o projeto (cenários acima).
-2. Diga: **"instala a regra de registro aqui"**.
-3. É só isso.
+2. É só isso.
 
-Ele vai **pedir sua autorização antes**, porque isso escreve um arquivo dentro do repositório daquele projeto. Depois que você autorizar, ele mesmo grava — você não precisa copiar e colar nada.
+A partir daí, dentro daquele projeto, o sistema passa a:
 
-A partir daí, dentro daquele projeto, o Claude passa a:
+- **abrir cada sessão já sabendo onde você parou** (o `estado.md` é injetado sozinho);
+- **gravar o que foi feito** quando você fecha a sessão;
+- **propor as decisões do dia** para você aprovar, em vez de depender de você lembrar de anotá-las;
+- **consultar o que já foi decidido** quando você pergunta, evitando propor algo que você já descartou por um bom motivo.
 
-- **oferecer registro na hora** em que uma decisão é tomada;
-- **fazer a revisão de fim de sessão** quando você disser que está parando, ou antes de um commit;
-- **consultar o que já foi decidido** antes de sugerir mudança estrutural — o que evita ele propor algo que você já descartou por um bom motivo.
+**Já vale para projeto antigo.** Basta registrá-lo.
 
-**Já vale para projeto antigo.** Se você adicionou um projeto antes disso existir, é o mesmo pedido — ele não recadastra nada, só liga a regra.
-
-Se preferir fazer à mão, peça o bloco sem autorizar a escrita: ele te mostra o texto para você colar no `CLAUDE.md` da raiz do projeto. Esse arquivo é lido automaticamente toda vez que o Claude Code abre ali.
+Nada disso escreve dentro do repositório do projeto: o `CLAUDE.md` dele não é tocado, nem o de projetos de grupo ou de cliente. Quem faz o trabalho são hooks globais, instalados uma vez só pelo `scripts/install.sh`.
 
 ---
 
@@ -485,7 +740,7 @@ Ao adicionar um projeto, duas coisas separadas são configuradas:
 | | Onde fica | O que acontece |
 |---|---|---|
 | Documentação do projeto | no repositório dele | **só é lida**, nunca escrita |
-| Suas anotações | em `notes/<projeto>/`, aqui | é onde tudo que você anota vai parar |
+| Suas anotações | em `~/second-brain/projetos/<projeto>/`, fora do repositório | é onde tudo que você anota vai parar |
 
 As duas são consultadas juntas nas buscas. Suas anotações particulares nunca tocam o repositório do cliente.
 
@@ -504,33 +759,32 @@ A busca cruza todos os vaults e cada resposta diz de qual projeto veio. Útil pa
 
 ### 🗑️ Parar de acompanhar um projeto
 
-Abra `vaults.json`, apague a entrada dele e salve. Se quiser limpar o índice, apague também `data/vaults/<nome>.json`.
+Abra o `projeto.md` dele no Obsidian e troque `status: ativo` por `status: arquivado` (ou `pausado`). Ele deixa de aparecer como "esfriando" e de receber ritual.
 
-Suas anotações em `notes/<nome>/` **continuam lá** — apagar o vault não apaga nota nenhuma.
+Suas anotações em `~/second-brain/projetos/<nome>/` **continuam lá**, e a busca continua achando-as. Se quiser mesmo tirá-lo da busca, apague a pasta do projeto no vault (são as suas notas, então pense duas vezes) e o índice dele, `data/vaults/<nome>.json`.
 
 ---
 
 ## Usando com o Obsidian
 
-As pastas de `notes/` são vaults do Obsidian — é só abrir, sem converter nada. Os arquivos usam `[[links entre notas]]`, então o **grafo já aparece montado**.
+O vault `~/second-brain` **é** um vault do Obsidian: é só abrir a pasta, sem converter nada. Os arquivos usam `[[links entre notas]]`, então o **grafo já aparece montado**, e o `Início.md` funciona como a página inicial.
 
-Combina bem: você edita no Obsidian, salva, e a próxima pergunta já considera a mudança. Obsidian vira o editor confortável; o Claude Code vira a busca.
+Combina bem: você edita no Obsidian, salva, e a próxima pergunta já considera a mudança. O Obsidian vira o editor e o painel; o Claude Code vira a busca. No iPhone, o mesmo vault chega pelo plugin Remotely Save (guia em [`docs/guias/celular.md`](docs/guias/celular.md)).
 
-Uma ressalva: abrir a pasta `notes/` inteira mostra todos os projetos num grafo só. Abrir só `notes/<projeto>/` isola um projeto, mas perde a visão geral. Escolha conforme o que quiser enxergar.
-
-> Os links servem para **você navegar**, não para a busca — ela compara significado, e um `[[link]]` é só texto para ela. Fazer a busca seguir os links chegou a ser construído e medido: não trouxe ganho nenhum neste tamanho de acervo, e ficou desligado.
+> Os links servem para **você navegar**, não para a busca: ela compara significado, e um `[[link]]` é só texto para ela. Fazer a busca seguir os links chegou a ser construído e medido: não trouxe ganho nenhum neste tamanho de acervo, e ficou desligado.
 
 ## Uma rotina que funciona
 
-- **Ligue a regra de registro** em todo projeto que você adicionar. É o passo que faz o resto acontecer sem você.
-- **Ao parar de trabalhar**, diga: "é isso por hoje". Ele revisa e pergunta o que guardar.
+- **Registre cada projeto** que você tocar. É o único passo manual: depois dele, o resto acontece sem você.
+- **Comece a sessão pelo Claude Code dentro da pasta do projeto**, para o estado ser injetado.
+- **Passe pelo `revisao-pendente.md` de vez em quando** e marque o que vale guardar.
 - **Vai começar uma tarefa numa parte do código que não toca há tempo?** "o que eu já decidi sobre essa parte?"
 - **Alguém te pergunta por que o sistema é assim?** Pergunte antes de responder de memória.
-- **No meio do trabalho**, quando a decisão for grande demais para esperar o fim da sessão: "anota aí o que decidimos e por quê"
+- **No meio do trabalho**, quando a decisão for grande demais para esperar a revisão: "anota aí o que decidimos e por quê"
 
 ## Duas coisas honestas
 
-**1. Se nada for anotado, ela não serve para nada.** Não existe mágica: a ferramenta responde a partir do que foi escrito. A revisão de fim de sessão reduz muito o esforço, mas não elimina você da conta — é você quem confirma o que vale guardar, e é você quem precisa ligar a regra em cada projeto.
+**1. Se nada for guardado, ela não serve para nada.** Não existe mágica: a ferramenta responde a partir do que foi escrito. Os hooks e a revisão reduzem muito o esforço, mas não eliminam você da conta: é você quem confirma o que vale guardar, e é você quem registra cada projeto.
 
 **2. Ela pode trazer coisa que não responde sua pergunta.** A busca sempre devolve os trechos "mais parecidos", mesmo quando nenhum serve. O Claude foi instruído a perceber isso e dizer que não encontrou, mas confira a anotação citada quando a resposta parecer estranha. **É um caderno, não um oráculo.**
 
@@ -539,7 +793,7 @@ Uma ressalva: abrir a pasta `notes/` inteira mostra todos os projetos num grafo 
 | Sintoma | O que fazer |
 |---|---|
 | "não consegui gerar o vetor da pergunta" | O Ollama está desligado: `sudo systemctl start ollama` |
-| Ele não acha uma nota que você sabe que existe | A pasta dela está declarada em `vaults.json`? Rode `npm run ingest` |
+| Ele não acha uma nota que você sabe que existe | O projeto está registrado (`brain projetos`)? Rode `npm run ingest` |
 | Respostas parecem desatualizadas | `npm run ingest` sincroniza tudo de uma vez. Para reconstruir do zero, apague `data/` antes |
 | Quer ver a busca crua, sem o Claude no meio | `npm run ask -- "sua pergunta"` |
 

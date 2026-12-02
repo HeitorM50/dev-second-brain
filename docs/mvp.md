@@ -2,7 +2,7 @@
 
 Documento vivo com as decisões e o escopo da primeira versão. Atualize conforme o projeto evolui.
 
-_Última atualização: 2026-08-12_
+_Última atualização: 2026-12-02_
 
 > Visão de cima (diagramas do sistema, fases e roadmap): **`docs/arquitetura.md`**.
 > Este documento aqui guarda as **decisões** e o **ponto exato** onde retomar.
@@ -97,7 +97,54 @@ Ideias registradas para não se perderem; ainda **não** fazem parte do MVP.
 
 ## Estado atual / onde retomar
 
-_Atualizado em 2026-08-11._
+_Atualizado em 2026-12-02._
+
+> **O MVP está concluído desde 2026-08-11 e foi superado por algo maior.** Em 2026-12-02 o
+> projeto virou um **centro de trabalho que toma a iniciativa** (design em
+> `docs/superpowers/specs/2026-12-02-centro-de-trabalho-design.md`). Todas as fases desse
+> design estão construídas e testadas (menos as sugestões de melhoria da Fase 5). **O que falta
+> não é código: é instalar e usar.**
+
+### O que existe hoje, por fase do design
+
+| Fase | Entrega | Onde está |
+|---|---|---|
+| 0. Consertar | busca com plano B lexical quando o Ollama falha; saúde dos componentes | `src/lexical.ts`, `src/health.ts` |
+| 1. Base | vault central com git local, `projeto.md` e `estado.md` por projeto, painel com "esfriando", hooks de início e fim de sessão | `src/vault/*`, `src/brain/commands/hook.ts`, `painel.ts`, `esfriando.ts` |
+| 2. Ritual | fila de e-mail (teto de 2 por dia) e ritual semanal ancorado na reunião | `src/vault/fila.ts`, `ritual.ts`, comandos `fila`, `resumo`, `ritual` |
+| 3. Celular | caixa de pendências, classificação, Google Calendar, sync com o iPhone | `src/vault/caixa.ts`, `docs/guias/celular.md`, `scripts/install/rclone-*` |
+| 4. Log e revisão | log do projeto vira propostas que você aprova | `src/vault/revisao.ts`, comando `revisar` |
+| 5. Multi-CLI | instrução global nas outras CLIs, escrita pelo instalador | `scripts/install.sh` (passo 8) |
+| — Vaults | cada projeto do vault central vira um vault de busca; as notas antigas migram | `src/vaults.ts`, `scripts/migrar.ts` |
+| — Instalação | liga e desliga tudo, simulando por padrão e com backup | `scripts/install.sh`, `scripts/desinstalar.sh` |
+
+### Onde retomar 👈
+
+1. **Conferir que tudo passa:** `npm install && npm run typecheck && npm test`.
+2. **Ver o que o instalador faria:** `scripts/install.sh` (só simula).
+3. **Instalar:** `scripts/install.sh --aplicar --email <seu endereço>`. O e-mail fica só no
+   `.brain/config.json` do vault, nunca no repositório.
+4. **Ligar o celular, à mão:** seguir `docs/guias/celular.md` (Dropbox, Remotely Save,
+   Atalho "Anotar pendência" e o primeiro `rclone bisync --resync`). Depois rodar o
+   instalador de novo: ele só habilita o timer do sync quando o remoto do rclone existe.
+5. **Usar por um mês** e medir pela régua da seção 1 de `docs/arquitetura.md`.
+
+### Pontas soltas conhecidas
+
+| Ponta | Situação |
+|---|---|
+| Automações só rodam com o Orca aberto | Assumido no design. Falta confirmar se as execuções perdidas rodam depois; vale olhar no primeiro uso |
+| Guia do iPhone | Escrito sem um iPhone físico para testar. A ação de gravar direto no Dropbox pode falhar; o guia traz a alternativa pela pasta local do Obsidian |
+| Cota do `claude -p` | Os jobs com agente usam o plano que você já tem. Medir o consumo no primeiro mês |
+| Termos gratuitos do Remotely Save | Confirmar na página oficial antes de configurar |
+| Instrução global das outras CLIs | O instalador pula este passo com aviso se `scripts/install/agents-global.paths` ainda não existir |
+| `worker_done` → log do projeto | Quem copia é a skill `/orquestrar`, que mora em outro repositório |
+| Sugestões de melhoria por projeto | Única parte do design sem código; depende de existir acervo |
+
+### Histórico: o fim do MVP (2026-08-11)
+
+O restante desta seção registra onde o pipeline de busca parou quando o MVP fechou. Serve
+de memória do porquê de cada passo; nada aqui precisa ser retomado.
 
 - **Ambiente:** Node/TS pronto (`tsx`, `tsconfig.json`, `@types/node`); ESM
   (`"type": "module"`). Rodar o pipeline atual com `npm run ingest`.
@@ -159,8 +206,9 @@ O trabalho daqui em diante é **expansão**, não MVP. Ver `docs/arquitetura.md`
 
 ### Próximo
 
-👉 **O painel de status vive em `docs/arquitetura.md`, seção 0** — fase atual,
-procedimento a executar agora, estado por frente e o que deliberadamente não fazer.
+👉 **O painel de status vive em `docs/arquitetura.md`, seção 1**: o que fazer agora, o
+estado por frente e o que deliberadamente não fazer.
 
-Resumo em uma linha: Fase 1 concluída; o próximo passo é **ampliar a suíte de
-avaliação**, porque ela hoje detecta regressão mas não mede ganho.
+Resumo em uma linha: o centro de trabalho está construído; o próximo passo é **instalar
+com `scripts/install.sh` e usar por um mês**. Como instalar e usar no dia a dia está no
+`README.md`.
