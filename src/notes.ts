@@ -7,6 +7,9 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 
+import { commitVault } from "./vault/git.js";
+import { brainHome, isValidSlug } from "./vault/paths.js";
+import { getProject } from "./vault/projects.js";
 import { resolveWriteDir, type VaultConfig } from "./vaults.js";
 
 const MAX_SLUG_LENGTH = 60;
@@ -52,6 +55,11 @@ export type SavedNote = {
 
 export type SaveNoteError = { error: string };
 
+function isInsideDir(filePath: string, dirPath: string): boolean {
+    const rel = relative(resolve(dirPath), resolve(filePath));
+    return rel.length > 0 && !rel.startsWith("..") && !rel.includes(`..${sep}`);
+}
+
 export function saveNote(
     vault: string,
     config: VaultConfig,
@@ -72,8 +80,7 @@ export function saveNote(
 
     // Cinto e suspensório: mesmo com o slug sanitizado, confirma que o caminho final
     // está de fato dentro da pasta de escrita antes de gravar qualquer coisa.
-    const insideWriteDir = relative(resolve(writeDir), resolve(filePath));
-    if (insideWriteDir.startsWith("..") || insideWriteDir.includes(`..${sep}`)) {
+    if (!isInsideDir(filePath, writeDir)) {
         return { error: "Caminho de destino inválido — a nota ficaria fora da pasta do vault." };
     }
 
@@ -95,6 +102,10 @@ export function saveNote(
 
     mkdirSync(writeDir, { recursive: true });
     writeFileSync(filePath, markdown, "utf-8");
+
+    if (isValidSlug(vault) && getProject(vault) !== null && isInsideDir(filePath, brainHome())) {
+        commitVault(`decisao(${vault}): ${title.trim()}`);
+    }
 
     return { path: filePath, label: relative(writeDir, filePath) };
 }

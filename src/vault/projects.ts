@@ -9,6 +9,7 @@ export type Project = {
     slug: string;
     nome: string;
     repo: string;
+    fontes?: string[];
     status: ProjectStatus;
     ritmoDias: number;
     reuniao?: string;
@@ -79,6 +80,22 @@ function asString(value: string | string[] | undefined): string | undefined {
     return undefined;
 }
 
+function asStringList(value: string | string[] | undefined): string[] | undefined {
+    if (value === undefined) {
+        return undefined;
+    }
+    const rawItems = Array.isArray(value) ? value : [value];
+    const expanded = Array.from(
+        new Set(
+            rawItems
+                .map((item) => item.trim())
+                .filter((item) => item.length > 0)
+                .map((item) => expandHome(item)),
+        ),
+    );
+    return expanded.length > 0 ? expanded : undefined;
+}
+
 function parseProjectFile(slug: string, filePath: string): Project {
     const content = readFileSync(filePath, "utf-8");
     const { fields } = parseVaultFrontmatter(content);
@@ -106,6 +123,7 @@ function parseProjectFile(slug: string, filePath: string): Project {
         rawSincronizar === undefined ? true : rawSincronizar.toLowerCase() !== "false";
 
     const rawReuniao = asString(fields["reuniao"]);
+    const fontes = asStringList(fields["fontes"]);
 
     const project: Project = {
         slug,
@@ -115,6 +133,10 @@ function parseProjectFile(slug: string, filePath: string): Project {
         ritmoDias,
         sincronizar,
     };
+
+    if (fontes !== undefined) {
+        project.fontes = fontes;
+    }
 
     if (rawReuniao !== undefined) {
         project.reuniao = rawReuniao.toLowerCase();
@@ -191,9 +213,13 @@ function buildProjetoMarkdown(
         "---",
         `nome: ${formatYamlScalar(project.nome)}`,
         `repo: ${formatYamlScalar(project.repo)}`,
-        `status: ${project.status}`,
-        `ritmo: ${formatYamlScalar(ritmoLabel)}`,
     ];
+
+    if (project.fontes !== undefined && project.fontes.length > 0) {
+        lines.push(`fontes: [${project.fontes.map(formatYamlScalar).join(", ")}]`);
+    }
+
+    lines.push(`status: ${project.status}`, `ritmo: ${formatYamlScalar(ritmoLabel)}`);
 
     if (project.reuniao !== undefined) {
         lines.push(`reuniao: ${formatYamlScalar(project.reuniao)}`);
@@ -228,6 +254,7 @@ export function addProject(input: {
     slug: string;
     nome?: string | undefined;
     repo: string;
+    fontes?: string[] | undefined;
     ritmo?: string | undefined;
     reuniao?: string | undefined;
 }): Project {
@@ -247,6 +274,7 @@ export function addProject(input: {
 
     const nome = input.nome?.trim() || input.slug;
     const repo = expandHome(rawRepo);
+    const fontes = asStringList(input.fontes);
     const rawReuniao = input.reuniao?.trim();
 
     const project: Project = {
@@ -257,6 +285,10 @@ export function addProject(input: {
         ritmoDias,
         sincronizar: true,
     };
+
+    if (fontes !== undefined) {
+        project.fontes = fontes;
+    }
 
     if (rawReuniao !== undefined && rawReuniao.length > 0) {
         project.reuniao = rawReuniao.toLowerCase();

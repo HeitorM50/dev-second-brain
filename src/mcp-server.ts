@@ -8,7 +8,7 @@
 // console.log() aqui corromperia as mensagens e derrubaria a conexão.
 // Para depurar, use console.error(), que vai para stderr.
 
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -28,12 +28,12 @@ import { buildVaultIndex, isVaultStale } from "./indexer.js";
 import { isSuperseded } from "./frontmatter.js";
 import { saveNote } from "./notes.js";
 import { getSearchable, hybridSearch, lexicalSearch, listVaults, type SearchHit } from "./store.js";
+import { commitVault } from "./vault/git.js";
+import { expandHome, isValidSlug, projectDir } from "./vault/paths.js";
+import { addProject, getProject } from "./vault/projects.js";
 import {
     listVaultFiles,
     loadVaultConfig,
-    privateNotesDir,
-    saveVaultConfig,
-    type VaultConfig,
 } from "./vaults.js";
 
 const DEFAULT_LIMIT = 5;
@@ -141,15 +141,18 @@ server.registerTool(
     {
         title: "Listar vaults",
         description:
-            "Lista os vaults (projetos) disponíveis no segundo cérebro do Heitor. "
-            + "Use antes de search_notes quando não souber qual vault corresponde ao "
-            + "projeto mencionado na pergunta.",
+            "Lista os vaults (projetos do vault central e vaults configurados) disponíveis "
+            + "no segundo cérebro do Heitor. Use antes de search_notes, save_note ou "
+            + "review_decisions quando não souber qual vault corresponde ao projeto "
+            + "mencionado na pergunta.",
         inputSchema: {},
     },
     () => {
-        const vaults = listVaults();
+        const vaults = Array.from(
+            new Set([...Object.keys(loadVaultConfig()), ...listVaults()]),
+        ).sort();
         const text = vaults.length === 0
-            ? "Nenhum vault indexado ainda. Rode `npm run ingest` no projeto dev-second-brain."
+            ? "Nenhum vault disponível ainda. Registre um projeto com add_vault ou rode `npm run ingest`."
             : `Vaults disponíveis: ${vaults.join(", ")}`;
 
         return { content: [{ type: "text", text }] };
@@ -291,17 +294,27 @@ server.registerTool(
         let indexNote = "";
         try {
             const indexed = await buildVaultIndex(vault, vaultConfig);
-            indexNote = ` Indexada (${indexed.computed} trechos novos).`;
+            if (indexed.failures.length > 0) {
+                indexNote = ` A nota foi salva, mas ${indexed.failures.length} trecho(s) falharam `
+                    + "na indexação — índice anterior preservado; rode `npm run ingest` quando o Ollama voltar.";
+            } else {
+                indexNote = ` Indexada (${indexed.computed} trechos novos).`;
+            }
         } catch (error) {
             const detail = error instanceof Error ? error.message : String(error);
             indexNote = ` A nota foi salva, mas a indexação falhou (${detail}) — `
                 + "rode `npm run ingest` quando o Ollama voltar.";
         }
 
+        const isProjectVault = isValidSlug(vault) && getProject(vault) !== null;
+        const location = isProjectVault
+            ? `projetos/${vault}/decisoes/${result.label}`
+            : `${vault}/${result.label}`;
+
         return {
             content: [{
                 type: "text",
-                text: `Nota criada em ${vault}/${result.label}.${indexNote}`,
+                text: `Nota criada em ${location}.${indexNote}`,
             }],
         };
     },
@@ -312,208 +325,182 @@ server.registerTool(
 // fica por conta do `npm run ingest`.
 const INSTANT_INDEX_FILE_LIMIT = 30;
 
-/** Título do bloco. Serve também de marcador para não instalá-lo duas vezes. */
-const CAPTURE_RULE_HEADING = "## Registro de decisões no segundo cérebro";
-
-/**
- * O ritual de captura, em forma de instrução para o CLAUDE.md do projeto.
- *
- * Uma função só porque este texto tem dois destinos — ser gravado no arquivo e ser
- * impresso como sugestão. Duplicá-lo garantiria que um dia os dois divergissem.
- */
-function captureRuleBlock(vault: string): string {
-    return [
-        CAPTURE_RULE_HEADING,
-        "",
-        `Este projeto usa o dev-second-brain (MCP). Vault: **${vault}**.`,
-        "",
-        "**Durante o trabalho**",
-        "- Ao tomar uma decisão técnica (escolha de biblioteca, mudança de abordagem,",
-        `  alternativa descartada), ofereça registrar com \`save_note\` no vault \`${vault}\` —`,
-        "  sempre com o **porquê** e as alternativas consideradas.",
-        `- Antes de propor mudança estrutural, consulte \`search_notes\` no vault \`${vault}\``,
-        "  para não contrariar algo já decidido.",
-        "",
-        "**Revisão de captura** — execute quando o Heitor sinalizar que está encerrando",
-        "(\"é isso por hoje\", \"pode parar\", \"vamos commitar\") **e** sempre antes de um commit:",
-        "",
-        "1. Releia a conversa e liste as decisões tomadas — uma frase curta e autocontida",
-        "   cada. Se não houve decisão nenhuma, diga isso em uma linha e siga adiante;",
-        "   nunca invente conteúdo para ter o que registrar.",
-        `2. Chame \`review_decisions\` com essa lista, vault \`${vault}\`.`,
-        "3. LEIA os trechos devolvidos. Semelhança alta NÃO prova que a decisão já está",
-        "   registrada — só considere coberta aquela cujo trecho de fato diz a mesma coisa.",
-        "4. Mostre ao Heitor as que sobraram e pergunte quais registrar.",
-        "5. Grave **uma nota por decisão** com `save_note` — nunca uma nota-diário juntando",
-        "   várias. Cada nota responde: o que ficou decidido · por quê · o que foi descartado.",
-        "",
-        "**Não registre** mudança trivial (renomear variável, typo, formatação), nem o que já",
-        "está em nota, nem \"o que foi feito\" — nota é para decisão, não para diff nem changelog.",
-    ].join("\n");
-}
-
-/**
- * Grava o bloco no CLAUDE.md do projeto.
- *
- * Só é chamada quando o Heitor autoriza explicitamente (ver `projectRoot` na descrição
- * da ferramenta): isto escreve DENTRO do repositório de outro projeto, que pode ser de
- * trabalho ou de um grupo. Por isso nunca sobrescreve — só acrescenta ao fim — e
- * reconhece o próprio bloco pelo título para não empilhar cópias a cada chamada.
- */
-function installCaptureRule(projectRoot: string, vault: string): string {
-    if (!existsSync(projectRoot) || !statSync(projectRoot).isDirectory()) {
-        return `⚠ Não instalei a regra: "${projectRoot}" não é uma pasta existente.`;
-    }
-
-    const target = join(projectRoot, "CLAUDE.md");
-    const block = captureRuleBlock(vault);
-
-    if (!existsSync(target)) {
-        writeFileSync(target, `${block}\n`, "utf-8");
-        return `Regra de captura instalada em ${target} (arquivo criado).`;
-    }
-
-    const current = readFileSync(target, "utf-8");
-    if (current.includes(CAPTURE_RULE_HEADING)) {
-        return `A regra de captura já estava em ${target} — não duplicada.`;
-    }
-
-    const separator = current.endsWith("\n") ? "\n" : "\n\n";
-    writeFileSync(target, `${current}${separator}${block}\n`, "utf-8");
-    return `Regra de captura acrescentada ao fim de ${target} (conteúdo anterior preservado).`;
-}
-
 server.registerTool(
     "add_vault",
     {
         title: "Registrar projeto no segundo cérebro",
         description:
-            "Cadastra um projeto como vault, para que suas notas e documentação virem "
-            + "memória consultável. Use quando o Heitor pedir para 'adicionar este projeto', "
-            + "'registrar no segundo cérebro' ou equivalente — inclusive estando dentro de "
-            + "outro projeto. "
-            + "Passe em `sources` os caminhos ABSOLUTOS das pastas com documentação: "
-            + "prefira a pasta específica de documentação (ex.: <projeto>/docs) em vez da "
-            + "raiz do repositório, para não indexar README de dependência e arquivos "
-            + "gerados. Uma pasta de anotações privadas é criada automaticamente e será o "
-            + "destino de save_note — a documentação do projeto nunca é escrita.",
-        // Sem `projectRoot` o comportamento é o de sempre: nada é escrito fora daqui.
+            "Registra um projeto no vault central do segundo cérebro "
+            + "(projetos/<slug>/projeto.md e estado.md), criando seu vault de busca com "
+            + "decisões gravadas em projetos/<slug>/decisoes/. Use quando o Heitor pedir "
+            + "para 'adicionar este projeto', 'registrar no segundo cérebro' ou equivalente — "
+            + "inclusive estando dentro de outro projeto. "
+            + "Informe em `repo` o caminho da raiz do repositório e, opcionalmente, em "
+            + "`fontes` as pastas extras de documentação a indexar junto (prefira a pasta "
+            + "específica de documentação, ex.: <projeto>/docs, em vez da raiz quando houver "
+            + "muitos arquivos gerados). "
+            + "Esta ferramenta não altera nenhum arquivo do repositório do projeto (nem "
+            + "CLAUDE.md): o contexto e a captura de sessão são feitos pelos hooks globais.",
         inputSchema: {
             name: z.string().describe(
-                "Nome curto do vault, em minúsculas, sem espaço. É como o projeto será "
-                + "chamado nas buscas. Ex.: 'crianex'.",
+                "Slug curto do projeto/vault, em minúsculas, números e hífens ([a-z0-9-]+). "
+                + "É como o projeto será chamado nas buscas. Ex.: 'crianex'.",
             ),
-            sources: z.array(z.string()).min(1).describe(
-                "Caminhos absolutos das pastas com documentação a indexar.",
+            repo: z.string().describe(
+                "Caminho absoluto ou com `~` da raiz do repositório do projeto.",
             ),
-            exclude: z.array(z.string()).optional().describe(
-                "Trechos de caminho a ignorar, ex.: ['CHANGELOG', 'api-reference'].",
+            fontes: z.array(z.string()).optional().describe(
+                "Pastas extras de documentação a indexar junto (caminhos absolutos ou com `~`), "
+                + "ex.: ['~/Projects/crianex/docs'].",
             ),
-            projectRoot: z.string().optional().describe(
-                "Caminho absoluto da RAIZ do projeto. Se informado, a regra de registro de "
-                + "decisões é gravada no CLAUDE.md de lá, e o projeto passa a capturar "
-                + "decisões sozinho. Isto ESCREVE dentro do repositório do outro projeto: "
-                + "PERGUNTE ao Heitor e só preencha depois que ele autorizar. Omitido, a "
-                + "regra é apenas sugerida como texto, sem tocar em nenhum arquivo. "
-                + "Se o vault JÁ existir, a chamada não o altera e serve só para instalar a "
-                + "regra — nesse caso `sources` é ignorado, pode repetir o projectRoot nele.",
+            nome: z.string().optional().describe(
+                "Nome legível do projeto para exibição no vault (padrão: igual a `name`).",
+            ),
+            ritmo: z.string().optional().describe(
+                "Ritmo esperado de trabalho: 'diario', 'semanal' (padrão), 'quinzenal', "
+                + "'mensal' ou número inteiro positivo de dias.",
+            ),
+            reuniao: z.string().optional().describe(
+                "Dia da semana de reunião recorrente, se houver (ex.: 'terça').",
             ),
         },
     },
-    async ({ name, sources, exclude, projectRoot }) => {
-        const config = loadVaultConfig();
-
-        if (!/^[a-z0-9][a-z0-9-]*$/.test(name)) {
+    async ({ name, repo, fontes, nome, ritmo, reuniao }) => {
+        if (!isValidSlug(name)) {
             return {
-                content: [{ type: "text", text: `Nome inválido: "${name}". Use minúsculas, números e hífens.` }],
+                content: [{
+                    type: "text",
+                    text: `Nome inválido: "${name}". Use apenas letras minúsculas, números e hífens ([a-z0-9-]+).`,
+                }],
                 isError: true,
             };
         }
-        // Vault já registrado não se registra de novo — mas instalar a regra de captura
-        // num projeto que já é vault é caso legítimo e comum: é exatamente o que acontece
-        // com todo projeto adicionado antes de esta regra existir.
-        if (config[name] !== undefined) {
-            if (projectRoot !== undefined) {
+
+        if (getProject(name) !== null) {
+            return {
+                content: [{
+                    type: "text",
+                    text: `O projeto "${name}" já está registrado no vault central (projetos/${name}/projeto.md).`,
+                }],
+                isError: true,
+            };
+        }
+
+        const trimmedRepo = repo.trim();
+        if (trimmedRepo.length === 0) {
+            return {
+                content: [{ type: "text", text: "Campo obrigatório \"repo\" não pode ser vazio." }],
+                isError: true,
+            };
+        }
+
+        const resolvedRepo = expandHome(trimmedRepo);
+        if (!existsSync(resolvedRepo)) {
+            return {
+                content: [{
+                    type: "text",
+                    text: `Repositório não encontrado: "${resolvedRepo}". Informe o caminho de um diretório existente.`,
+                }],
+                isError: true,
+            };
+        }
+        if (!statSync(resolvedRepo).isDirectory()) {
+            return {
+                content: [{
+                    type: "text",
+                    text: `Repositório inválido: "${resolvedRepo}" não é um diretório.`,
+                }],
+                isError: true,
+            };
+        }
+
+        const normalizedFontes = fontes
+            ?.map((source) => source.trim())
+            .filter((source) => source.length > 0)
+            .map((source) => expandHome(source));
+
+        if (normalizedFontes !== undefined) {
+            const missing = normalizedFontes.filter((source) => !existsSync(source));
+            if (missing.length > 0) {
+                return {
+                    content: [{ type: "text", text: `Pasta(s) não encontrada(s): ${missing.join(", ")}` }],
+                    isError: true,
+                };
+            }
+            const notDirs = normalizedFontes.filter((source) => !statSync(source).isDirectory());
+            if (notDirs.length > 0) {
                 return {
                     content: [{
                         type: "text",
-                        text: `O vault "${name}" já existe — mantido como está.\n`
-                            + installCaptureRule(projectRoot, name),
+                        text: `Caminho(s) inválido(s) em fontes (não são diretórios): ${notDirs.join(", ")}`,
                     }],
+                    isError: true,
                 };
             }
+        }
+
+        let project;
+        try {
+            project = addProject({
+                slug: name,
+                repo: resolvedRepo,
+                ...(nome !== undefined ? { nome } : {}),
+                ...(normalizedFontes !== undefined && normalizedFontes.length > 0
+                    ? { fontes: normalizedFontes }
+                    : {}),
+                ...(ritmo !== undefined ? { ritmo } : {}),
+                ...(reuniao !== undefined ? { reuniao } : {}),
+            });
+        } catch (error) {
+            const detail = error instanceof Error ? error.message : String(error);
             return {
-                content: [{ type: "text", text: `O vault "${name}" já existe. Edite vaults.json para alterá-lo.` }],
+                content: [{ type: "text", text: `Erro ao registrar projeto "${name}": ${detail}` }],
                 isError: true,
             };
         }
 
-        const missing = sources.filter((source) => !existsSync(source));
-        if (missing.length > 0) {
-            return {
-                content: [{ type: "text", text: `Pasta(s) não encontrada(s): ${missing.join(", ")}` }],
-                isError: true,
-            };
-        }
+        const decisoesDir = join(projectDir(project.slug), "decisoes");
+        mkdirSync(decisoesDir, { recursive: true });
+        commitVault(`projeto: adiciona ${project.slug}`);
 
-        // Pasta pessoal do vault: é para lá que save_note escreve, nunca para a
-        // documentação do projeto — que pode estar num repositório de trabalho.
-        // Gravada no config como caminho relativo, para o repositório continuar
-        // funcionando se for movido de lugar.
-        const notesDir = privateNotesDir(name);
-        const notesDirRelative = `notes/${name}`;
-        mkdirSync(notesDir, { recursive: true });
-
-        const vaultConfig: VaultConfig = {
-            sources: [...sources, notesDirRelative],
-            ...(exclude !== undefined ? { exclude } : {}),
-            writeTo: notesDirRelative,
-        };
-
-        config[name] = vaultConfig;
-        saveVaultConfig(config);
-
-        const files = listVaultFiles(name, vaultConfig);
+        const vaultConfig = loadVaultConfig()[project.slug];
         const lines = [
-            `Vault "${name}" registrado com ${files.length} arquivos .md.`,
-            `Anotações privadas em: ${notesDir}`,
+            `Projeto "${project.slug}" registrado no vault central (repo: ${project.repo}).`,
+            `Decisões serão salvas em: ${decisoesDir}`,
         ];
-
-        if (files.length <= INSTANT_INDEX_FILE_LIMIT) {
-            try {
-                const result = await buildVaultIndex(name, vaultConfig);
-                lines.push(
-                    `Indexado: ${result.chunkCount} trechos em ${result.elapsedSeconds.toFixed(1)}s. `
-                    + "Já pode fazer perguntas sobre este projeto.",
-                );
-            } catch (error) {
-                const detail = error instanceof Error ? error.message : String(error);
-                lines.push(`A indexação falhou (${detail}). Rode \`npm run ingest\` no dev-second-brain.`);
-            }
-        } else {
-            lines.push(
-                `São muitos arquivos para indexar agora (limite: ${INSTANT_INDEX_FILE_LIMIT}). `
-                + "Rode `npm run ingest` no diretório do dev-second-brain — pode levar alguns "
-                + "minutos na primeira vez. Depois disso, atualizações são automáticas.",
-            );
+        if (project.fontes !== undefined && project.fontes.length > 0) {
+            lines.push(`Fontes extras indexadas: ${project.fontes.join(", ")}`);
         }
 
-        // Registrar o vault resolve metade do problema: dá para CONSULTAR o projeto. A
-        // outra metade — as decisões novas virarem nota — depende de o projeto carregar
-        // a instrução. Enquanto isso dependia de copiar e colar à mão, não acontecia.
-        if (projectRoot !== undefined) {
-            lines.push("", installCaptureRule(projectRoot, name));
-        } else {
-            lines.push(
-                "",
-                "O projeto ainda NÃO captura decisões sozinho. Pergunte ao Heitor se pode "
-                + "instalar a regra abaixo no CLAUDE.md dele — se ele autorizar, chame esta "
-                + "ferramenta de novo passando `projectRoot`. Caso prefira colar à mão:",
-                "",
-                "```markdown",
-                captureRuleBlock(name),
-                "```",
-            );
+        if (vaultConfig !== undefined) {
+            const files = listVaultFiles(project.slug, vaultConfig);
+            lines.push(`Arquivos .md encontrados: ${files.length}.`);
+
+            if (files.length <= INSTANT_INDEX_FILE_LIMIT) {
+                try {
+                    const result = await buildVaultIndex(project.slug, vaultConfig);
+                    if (result.failures.length > 0) {
+                        lines.push(
+                            `Indexação incompleta (${result.failures.length} trecho(s) falharam). `
+                            + "Rode `npm run ingest` quando o Ollama estiver disponível.",
+                        );
+                    } else {
+                        lines.push(
+                            `Indexado: ${result.chunkCount} trechos em ${result.elapsedSeconds.toFixed(1)}s. `
+                            + "Já pode fazer perguntas sobre este projeto.",
+                        );
+                    }
+                } catch (error) {
+                    const detail = error instanceof Error ? error.message : String(error);
+                    lines.push(`A indexação falhou (${detail}). Rode \`npm run ingest\` no dev-second-brain.`);
+                }
+            } else {
+                lines.push(
+                    `São muitos arquivos para indexar agora (limite: ${INSTANT_INDEX_FILE_LIMIT}). `
+                    + "Rode `npm run ingest` no diretório do dev-second-brain — pode levar alguns "
+                    + "minutos na primeira vez. Depois disso, atualizações são automáticas.",
+                );
+            }
         }
 
         return { content: [{ type: "text", text: lines.join("\n") }] };

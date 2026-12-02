@@ -163,6 +163,7 @@ export async function buildVaultIndex(vault: string, config: VaultConfig): Promi
     const startedAt = Date.now();
     const files = listVaultFiles(vault, config);
 
+    const previous = loadIndex(vault);
     // Embeddings já calculados numa execução anterior, indexados pelo hash do texto.
     // Vem vazio se o índice não existe ou se foi gerado por outro modelo.
     const cache = loadEmbeddingCache(vault, EMBEDDING_MODEL);
@@ -190,9 +191,10 @@ export async function buildVaultIndex(vault: string, config: VaultConfig): Promi
     // 2) Separar o que já está no cache do que precisa ser calculado.
     const toCompute = pending.filter((chunk) => !cache.has(chunk.hash));
 
-    // 3) Embeddar só os novos, em paralelo. Um trecho que falhe é registrado e
-    //    pulado: não faz sentido perder mil chunks bons por causa de um problemático.
+    // 3) Embeddar só os novos, em paralelo. Falhas transitórias são registradas
+    //    para nunca sobrescrever nem perder trechos que o índice anterior já tinha.
     const failures: string[] = [];
+    const failedSources = new Set<string>();
     const computedEmbeddings = await mapWithConcurrency(
         toCompute,
         CONCURRENCY,
@@ -202,36 +204,128 @@ export async function buildVaultIndex(vault: string, config: VaultConfig): Promi
             } catch (error) {
                 const detail = error instanceof Error ? error.message : String(error);
                 failures.push(`${chunk.source} (${chunk.text.length} chars): ${detail}`);
+                failedSources.add(chunk.source);
                 return null;
             }
         },
     );
+
+    let computedCount = 0;
     toCompute.forEach((chunk, position) => {
         const embedding = computedEmbeddings[position];
         if (embedding !== null && embedding !== undefined) {
             cache.set(chunk.hash, embedding);
+            computedCount++;
         }
     });
 
-    // 4) Montar o índice na ordem original, agora que todo vetor está disponível.
-    const chunks: IndexedChunk[] = [];
-    for (const chunk of pending) {
-        const embedding = cache.get(chunk.hash);
-        if (embedding !== undefined) {
-            chunks.push({
-                vault, source: chunk.source, meta: chunk.meta,
-                text: chunk.text, hash: chunk.hash, embedding,
-            });
+    // 4) Sem falhas: monta e salva o índice completo com estatísticas atualizadas.
+    if (failures.length === 0) {
+        const chunks: IndexedChunk[] = [];
+        for (const chunk of pending) {
+            const embedding = cache.get(chunk.hash);
+            if (embedding !== undefined) {
+                chunks.push({
+                    vault, source: chunk.source, meta: chunk.meta,
+                    text: chunk.text, hash: chunk.hash, embedding,
+                });
+            }
+        }
+
+        saveIndex(vault, chunks, EMBEDDING_MODEL, collectSourceStats(files));
+
+        return {
+            vault,
+            fileCount: files.length,
+            chunkCount: chunks.length,
+            computed: computedCount,
+            reused: pending.length - toCompute.length,
+            failures,
+            elapsedSeconds: (Date.now() - startedAt) / 1000,
+        };
+    }
+
+    // 5) Houve falha durante a reindexação: nunca permitir perda de trechos anteriores.
+    if (previous !== null && previous.model !== EMBEDDING_MODEL) {
+        // Modelo diferente: não mistura vetores incompatíveis nem apaga o índice antigo.
+        return {
+            vault,
+            fileCount: files.length,
+            chunkCount: previous.chunks.length,
+            computed: computedCount,
+            reused: 0,
+            failures,
+            elapsedSeconds: (Date.now() - startedAt) / 1000,
+        };
+    }
+
+    if (previous !== null && computedCount === 0) {
+        // Nenhum novo embedding foi calculado: preserva o índice anterior em disco.
+        return {
+            vault,
+            fileCount: files.length,
+            chunkCount: previous.chunks.length,
+            computed: 0,
+            reused: pending.length - toCompute.length,
+            failures,
+            elapsedSeconds: (Date.now() - startedAt) / 1000,
+        };
+    }
+
+    const previousBySource = new Map<string, IndexedChunk[]>();
+    if (previous !== null) {
+        for (const oldChunk of previous.chunks) {
+            const list = previousBySource.get(oldChunk.source);
+            if (list === undefined) {
+                previousBySource.set(oldChunk.source, [oldChunk]);
+            } else {
+                list.push(oldChunk);
+            }
         }
     }
 
-    saveIndex(vault, chunks, EMBEDDING_MODEL, collectSourceStats(files));
+    const pendingBySource = new Map<string, PendingChunk[]>();
+    for (const chunk of pending) {
+        const list = pendingBySource.get(chunk.source);
+        if (list === undefined) {
+            pendingBySource.set(chunk.source, [chunk]);
+        } else {
+            list.push(chunk);
+        }
+    }
+
+    const mergedChunks: IndexedChunk[] = [];
+    for (const file of files) {
+        const source = file.label;
+        if (failedSources.has(source)) {
+            const oldChunks = previousBySource.get(source);
+            if (oldChunks !== undefined && oldChunks.length > 0) {
+                mergedChunks.push(...oldChunks);
+                continue;
+            }
+        }
+
+        for (const chunk of pendingBySource.get(source) ?? []) {
+            const embedding = cache.get(chunk.hash);
+            if (embedding !== undefined) {
+                mergedChunks.push({
+                    vault, source: chunk.source, meta: chunk.meta,
+                    text: chunk.text, hash: chunk.hash, embedding,
+                });
+            }
+        }
+    }
+
+    if (mergedChunks.length > 0) {
+        // Sem `sources`, `isVaultStale` permanece true para retentar o que falhou depois.
+        saveIndex(vault, mergedChunks, EMBEDDING_MODEL);
+    }
 
     return {
         vault,
         fileCount: files.length,
-        chunkCount: chunks.length,
-        computed: toCompute.length - failures.length,
+        chunkCount: mergedChunks.length,
+        computed: computedCount,
         reused: pending.length - toCompute.length,
         failures,
         elapsedSeconds: (Date.now() - startedAt) / 1000,
