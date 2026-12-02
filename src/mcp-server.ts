@@ -16,11 +16,18 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 
 import { mapWithConcurrency } from "./concurrency.js";
-import { embed } from "./embed.js";
+import {
+    EMBEDDING_MODEL,
+    EmbeddingUnavailableError,
+    SEMANTIC_FALLBACK_WARNING,
+    embed,
+    embeddingStatus,
+} from "./embed.js";
+import { recordHealth } from "./health.js";
 import { buildVaultIndex, isVaultStale } from "./indexer.js";
 import { isSuperseded } from "./frontmatter.js";
 import { saveNote } from "./notes.js";
-import { getSearchable, hybridSearch, listVaults, type SearchHit } from "./store.js";
+import { getSearchable, hybridSearch, lexicalSearch, listVaults, type SearchHit } from "./store.js";
 import {
     listVaultFiles,
     loadVaultConfig,
@@ -55,9 +62,17 @@ const CONCURRENCY = Number(process.env["EMBED_CONCURRENCY"] ?? 4);
  * verificação é barata (só `stat` nos arquivos) e a reindexação é incremental, então
  * o caso comum — nada mudou — custa milissegundos.
  */
-async function refreshIfStale(vault?: string): Promise<void> {
+type RefreshResult = {
+    staleSkipped: boolean;
+    reason?: string;
+};
+
+async function refreshIfStale(vault?: string): Promise<RefreshResult> {
     const config = loadVaultConfig();
     const names = vault === undefined ? Object.keys(config) : [vault];
+    let statusCheck: { ok: boolean; reason?: string } | undefined;
+    let staleSkipped = false;
+    let skipReason: string | undefined;
 
     for (const name of names) {
         const vaultConfig = config[name];
@@ -69,18 +84,51 @@ async function refreshIfStale(vault?: string): Promise<void> {
             if (!isVaultStale(name, vaultConfig)) {
                 continue;
             }
+
+            // Antes de reindexar, confirma que o Ollama + modelo estão no ar.
+            // Sem isso, buildVaultIndex gravaria um índice incompleto por cima do antigo.
+            statusCheck ??= await embeddingStatus();
+            if (!statusCheck.ok) {
+                staleSkipped = true;
+                skipReason ??= statusCheck.reason ?? "embeddings indisponíveis";
+                recordHealth("ollama", false, statusCheck.reason);
+                recordHealth("reindex", false, `${name}: ${skipReason}`);
+                console.error(
+                    `[dev-second-brain] "${name}" mudou, mas embeddings indisponíveis `
+                    + `(${skipReason}) — mantendo índice anterior.`,
+                );
+                continue;
+            }
+
             console.error(`[dev-second-brain] "${name}" mudou — reindexando...`);
             const result = await buildVaultIndex(name, vaultConfig);
             console.error(
                 `[dev-second-brain] "${name}" atualizado: ${result.computed} novos, `
                 + `${result.reused} reaproveitados (${result.elapsedSeconds.toFixed(1)}s)`,
             );
+            recordHealth("ollama", true, EMBEDDING_MODEL);
+            recordHealth(
+                "reindex",
+                result.failures.length === 0,
+                result.failures.length === 0
+                    ? `${name}: ${result.chunkCount} trechos`
+                    : `${name}: ${result.failures.length} falha(s)`,
+            );
         } catch (error) {
-            // Uma fonte inacessível não pode impedir a busca no que já está indexado.
+            // Uma fonte inacessível ou falha de embedding não pode apagar o índice antigo
+            // nem impedir a busca no que já está indexado.
             const detail = error instanceof Error ? error.message : String(error);
+            staleSkipped = true;
+            skipReason ??= detail;
+            if (error instanceof EmbeddingUnavailableError) {
+                recordHealth("ollama", false, error.message);
+            }
+            recordHealth("reindex", false, `${name}: ${detail}`);
             console.error(`[dev-second-brain] falha ao reindexar "${name}": ${detail}`);
         }
     }
+
+    return skipReason !== undefined ? { staleSkipped, reason: skipReason } : { staleSkipped };
 }
 
 const server = new McpServer({
@@ -144,7 +192,7 @@ server.registerTool(
         },
     },
     async ({ query, vault, limit, since, until }) => {
-        await refreshIfStale(vault);
+        const refresh = await refreshIfStale(vault);
         const searchable = getSearchable(vault);
         const chunks = searchable.chunks;
 
@@ -156,29 +204,38 @@ server.registerTool(
             return { content: [{ type: "text", text }] };
         }
 
-        // A pergunta precisa passar pelo Ollama para virar vetor. Chamado de outra
-        // pasta, é comum o serviço estar parado — melhor dizer isso do que estourar.
-        let queryEmbedding: number[];
+        const topK = limit ?? DEFAULT_LIMIT;
+        let hits: SearchHit[];
+        let lexicalFallback = false;
+
         try {
-            queryEmbedding = await embed(query);
+            const queryEmbedding = await embed(query);
+            recordHealth("ollama", true, EMBEDDING_MODEL);
+            hits = hybridSearch(query, queryEmbedding, searchable, topK, { since, until });
         } catch (error) {
-            const detail = error instanceof Error ? error.message : String(error);
-            return {
-                content: [{
-                    type: "text",
-                    text: "Não consegui gerar o vetor da pergunta — o Ollama parece estar "
-                        + `indisponível em localhost:11434 (${detail}). `
-                        + "Tente `systemctl start ollama` e repita a busca.",
-                }],
-                isError: true,
-            };
+            if (!(error instanceof EmbeddingUnavailableError)) {
+                const detail = error instanceof Error ? error.message : String(error);
+                return {
+                    content: [{ type: "text", text: `Erro ao buscar nas notas: ${detail}` }],
+                    isError: true,
+                };
+            }
+            recordHealth("ollama", false, error.message);
+            hits = lexicalSearch(searchable, query, topK, { since, until });
+            lexicalFallback = true;
         }
 
-        const hits = hybridSearch(
-            query, queryEmbedding, searchable, limit ?? DEFAULT_LIMIT, { since, until },
-        );
+        const reindexNote = refresh.staleSkipped
+            ? `⚠ Reindexação automática ignorada (${refresh.reason ?? "falha ao atualizar"}): `
+                + "usando o índice anterior sem apagá-lo."
+            : undefined;
 
-        return { content: [{ type: "text", text: formatHits(query, hits) }] };
+        return {
+            content: [{
+                type: "text",
+                text: formatHits(query, hits, { lexicalFallback, reindexNote }),
+            }],
+        };
     },
 );
 
@@ -471,13 +528,7 @@ server.registerTool(
  * Para revisar duplicata o que importa é quais NOTAS já falam do assunto, então aqui
  * pedimos com folga e ficamos só com o melhor trecho de cada arquivo.
  */
-function nearestNotes(
-    searchable: ReturnType<typeof getSearchable>,
-    text: string,
-    embedding: number[],
-): SearchHit[] {
-    const hits = hybridSearch(text, embedding, searchable, REVIEW_NEIGHBORS * 4);
-
+function dedupeBySource(hits: SearchHit[], limit: number): SearchHit[] {
     const bestPerSource: SearchHit[] = [];
     const seen = new Set<string>();
 
@@ -488,12 +539,29 @@ function nearestNotes(
         }
         seen.add(key);
         bestPerSource.push(hit);
-        if (bestPerSource.length === REVIEW_NEIGHBORS) {
+        if (bestPerSource.length === limit) {
             break;
         }
     }
 
     return bestPerSource;
+}
+
+function nearestNotes(
+    searchable: ReturnType<typeof getSearchable>,
+    text: string,
+    embedding: number[],
+): SearchHit[] {
+    const hits = hybridSearch(text, embedding, searchable, REVIEW_NEIGHBORS * 4);
+    return dedupeBySource(hits, REVIEW_NEIGHBORS);
+}
+
+function nearestNotesLexical(
+    searchable: ReturnType<typeof getSearchable>,
+    text: string,
+): SearchHit[] {
+    const hits = lexicalSearch(searchable, text, REVIEW_NEIGHBORS * 4);
+    return dedupeBySource(hits, REVIEW_NEIGHBORS);
 }
 
 /** Primeiras palavras do trecho, em uma linha só, para dar contexto sem inchar a saída. */
@@ -540,7 +608,7 @@ server.registerTool(
 
         // Sem isto, uma nota salva minutos atrás ainda não estaria no índice e a decisão
         // apareceria como "nova" — justamente a duplicata que a ferramenta existe para evitar.
-        await refreshIfStale(vault);
+        const refresh = await refreshIfStale(vault);
         const searchable = getSearchable(vault);
 
         if (searchable.chunks.length === 0) {
@@ -553,24 +621,39 @@ server.registerTool(
             };
         }
 
-        let embeddings: number[][];
+        let embeddings: number[][] | null = null;
+        let lexicalFallback = false;
         try {
             embeddings = await mapWithConcurrency(decisions, CONCURRENCY, (text) => embed(text));
+            recordHealth("ollama", true, EMBEDDING_MODEL);
         } catch (error) {
-            const detail = error instanceof Error ? error.message : String(error);
-            return {
-                content: [{
-                    type: "text",
-                    text: "Não consegui gerar os vetores das decisões — o Ollama parece estar "
-                        + `indisponível em localhost:11434 (${detail}). `
-                        + "Tente `systemctl start ollama` e repita a revisão.",
-                }],
-                isError: true,
-            };
+            if (!(error instanceof EmbeddingUnavailableError)) {
+                const detail = error instanceof Error ? error.message : String(error);
+                return {
+                    content: [{
+                        type: "text",
+                        text: `Erro ao revisar decisões: ${detail}`,
+                    }],
+                    isError: true,
+                };
+            }
+            recordHealth("ollama", false, error.message);
+            lexicalFallback = true;
         }
 
         const blocks = decisions.map((decision, index) => {
-            const embedding = embeddings[index] ?? [];
+            if (lexicalFallback) {
+                const neighbours = nearestNotesLexical(searchable, decision);
+                const lines = neighbours.length === 0
+                    ? ["    (nenhuma nota com termos em comum no índice atual)"]
+                    : neighbours.map(
+                        (hit) => `    ${hit.source} (bm25 ${hit.bm25.toFixed(2)}, `
+                            + `termos ${(hit.coverage * 100).toFixed(0)}%) — "${excerpt(hit)}"`,
+                    );
+                return [`[${index + 1}] ${decision}`, ...lines].join("\n");
+            }
+
+            const embedding = embeddings?.[index] ?? [];
             const neighbours = nearestNotes(searchable, decision, embedding);
             const best = neighbours[0]?.cosine ?? 0;
 
@@ -592,7 +675,19 @@ server.registerTool(
             return [`[${index + 1}] ${decision}`, ...lines].join("\n");
         });
 
-        const header = `Revisão de ${decisions.length} decisão(ões) no vault "${vault}" — `
+        const notices: string[] = [];
+        if (lexicalFallback) {
+            notices.push(SEMANTIC_FALLBACK_WARNING);
+        }
+        if (refresh.staleSkipped) {
+            notices.push(
+                `⚠ Reindexação automática ignorada (${refresh.reason ?? "falha ao atualizar"}): `
+                + "usando o índice anterior sem apagá-lo.",
+            );
+        }
+
+        const header = `${notices.length > 0 ? `${notices.join("\n")}\n\n` : ""}`
+            + `Revisão de ${decisions.length} decisão(ões) no vault "${vault}" — `
             + "notas existentes mais próximas de cada uma.\n"
             + "⚠ A semelhança ORDENA, não julga. Um valor alto NÃO prova que a decisão já "
             + "está registrada: a busca sempre devolve o que tem de mais próximo, mesmo "
@@ -603,8 +698,56 @@ server.registerTool(
     },
 );
 
+type FormatHitsOptions = {
+    lexicalFallback?: boolean;
+    reindexNote?: string | undefined;
+};
+
 /** Formata os resultados como texto legível — é isso que entra no contexto do Claude. */
-function formatHits(query: string, hits: SearchHit[]): string {
+function formatHits(query: string, hits: SearchHit[], options: FormatHitsOptions = {}): string {
+    const { lexicalFallback = false, reindexNote } = options;
+
+    const notices: string[] = [];
+    if (lexicalFallback) {
+        notices.push(SEMANTIC_FALLBACK_WARNING);
+    }
+    if (reindexNote !== undefined) {
+        notices.push(reindexNote);
+    }
+    const prefix = notices.length > 0 ? `${notices.join("\n")}\n\n` : "";
+
+    if (lexicalFallback) {
+        const emptyNote = hits.length === 0
+            ? "\nNenhum trecho contém os termos da pergunta.\n"
+            : "";
+
+        const header = `${prefix}${hits.length} trechos mais próximos de "${query}"`
+            + " (busca por palavra-chave — plano B):\n"
+            + emptyNote;
+
+        const blocks = hits.map((hit, position) => {
+            // O texto guardado começa com a linha "Fonte: <arquivo>", redundante aqui.
+            const body = hit.text.split("\n").slice(1).join("\n").trim();
+
+            const date = hit.meta.date !== undefined ? `, ${hit.meta.date}` : "";
+
+            // O aviso mais importante da saída: a nota existe, mas foi revista. Sem isto,
+            // uma decisão revogada seria apresentada como se ainda valesse.
+            const superseded = isSuperseded(hit.meta)
+                ? `\n⚠️ DECISÃO REVISTA — esta nota foi substituída`
+                    + `${hit.meta.supersededBy !== undefined ? ` por "${hit.meta.supersededBy}"` : ""}. `
+                    + "Não a apresente como decisão vigente; diga que foi superada e, se útil, "
+                    + "busque a nota que a substitui."
+                : "";
+
+            return `--- [${position + 1}] ${hit.vault}/${hit.source}${date} `
+                + `(bm25 ${hit.bm25.toFixed(2)}, `
+                + `termos em comum ${(hit.coverage * 100).toFixed(0)}%) ---${superseded}\n${body}`;
+        });
+
+        return [header, ...blocks].join("\n");
+    }
+
     const topCosine = hits[0]?.cosine ?? 0;
 
     const warning = topCosine < WEAK_SIMILARITY
@@ -613,7 +756,7 @@ function formatHits(query: string, hits: SearchHit[]): string {
             + "usá-los, e prefira dizer que não encontrou a inventar uma resposta.\n"
         : "";
 
-    const header = `${hits.length} trechos mais próximos de "${query}"`
+    const header = `${prefix}${hits.length} trechos mais próximos de "${query}"`
         + " (busca híbrida: semântica + palavra-chave):\n"
         + warning;
 

@@ -447,3 +447,55 @@ export function hybridSearch(
             }];
         });
 }
+
+/**
+ * Busca puramente lexical (BM25) — plano B quando o serviço de embeddings está fora do ar.
+ * Devolve `SearchHit[]` no mesmo formato de `hybridSearch` e respeita os mesmos filtros.
+ */
+export function lexicalSearch(
+    searchable: Searchable,
+    query: string,
+    k: number,
+    filters: SearchFilters = {},
+): SearchHit[] {
+    const { chunks, lexical } = searchable;
+    if (chunks.length === 0 || k <= 0) {
+        return [];
+    }
+
+    const allowed = (filters.since === undefined && filters.until === undefined)
+        ? null
+        : chunks.map((chunk) => withinDateRange(chunk.meta, filters.since, filters.until));
+
+    const queryTokens = tokenize(query);
+    if (queryTokens.length === 0) {
+        return [];
+    }
+
+    const bm25Scores = scoreBM25(lexical, queryTokens);
+
+    const hits: SearchHit[] = [];
+    for (let index = 0; index < chunks.length; index++) {
+        if (allowed !== null && allowed[index] === false) {
+            continue;
+        }
+        const bm25 = bm25Scores[index] ?? 0;
+        if (bm25 <= 0) {
+            continue;
+        }
+        const chunk = chunks[index];
+        if (chunk === undefined) {
+            continue;
+        }
+        hits.push({
+            ...chunk,
+            score: bm25,
+            cosine: 0,
+            bm25,
+            coverage: lexicalCoverage(lexical, queryTokens, index),
+        });
+    }
+
+    hits.sort((a, b) => b.bm25 - a.bm25 || b.coverage - a.coverage);
+    return hits.slice(0, k);
+}
