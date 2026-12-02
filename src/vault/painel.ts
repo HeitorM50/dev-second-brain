@@ -1,3 +1,4 @@
+import { withLockSync } from "./lock.js";
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { brainHome } from "./paths.js";
@@ -43,7 +44,15 @@ function normalizeSectionBody(markdown: string): string {
  * `<!-- brain:<id>:inicio -->` e `<!-- brain:<id>:fim -->`.
  * Todo conteúdo fora desses marcadores é preservado byte a byte.
  */
+/**
+ * Serializada entre processos pela trava "painel": duas atualizações simultâneas (por exemplo,
+ * duas automações) não podem ler o mesmo arquivo e uma apagar a mudança da outra.
+ */
 export function renderSection(id: string, markdown: string): void {
+    withLockSync("painel", () => renderSectionSemTrava(id, markdown));
+}
+
+function renderSectionSemTrava(id: string, markdown: string): void {
     const cleanId = id.trim();
     if (!SECTION_ID_PATTERN.test(cleanId)) {
         throw new Error(

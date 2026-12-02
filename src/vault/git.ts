@@ -1,3 +1,4 @@
+import { withLockSync } from "./lock.js";
 import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -50,7 +51,15 @@ export function ensureVaultRepo(): void {
  * Faz `git add -A` e `git commit` dentro do vault.
  * Devolve `false` se nada mudou; nunca lança erro por "nothing to commit".
  */
+/**
+ * Serializada pela trava "vault-git": commits de projetos diferentes ao mesmo tempo colidiriam
+ * no .git/index.lock do vault.
+ */
 export function commitVault(message: string): boolean {
+    return withLockSync("vault-git", () => commitVaultSemTrava(message));
+}
+
+function commitVaultSemTrava(message: string): boolean {
     const cleanMessage = message.trim();
     if (cleanMessage.length === 0) {
         throw new Error("Mensagem de commit do vault não pode ser vazia.");

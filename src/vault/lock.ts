@@ -29,6 +29,11 @@ function dormir(ms: number): Promise<void> {
     return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/** Espera bloqueante, sem gastar CPU: Atomics.wait num buffer que ninguém notifica. */
+function dormirSync(ms: number): void {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
 function codigoDoErro(error: unknown): string | undefined {
     return (error as NodeJS.ErrnoException).code;
 }
@@ -100,6 +105,49 @@ export async function withLock<T>(
 
     try {
         return await fn();
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+}
+
+/**
+ * Versão síncrona de `withLock`, para código que precisa continuar síncrono (por exemplo,
+ * `renderSection` e `commitVault`, usados por vários comandos). Mesma trava em disco, então
+ * as duas versões se excluem mutuamente quando usam o mesmo nome. A espera bloqueia a thread.
+ */
+export function withLockSync<T>(nome: string, fn: () => T, opts: LockOptions = {}): T {
+    const timeoutMs = opts.timeoutMs ?? LOCK_TIMEOUT_PADRAO_MS;
+    const staleMs = opts.staleMs ?? LOCK_STALE_PADRAO_MS;
+    const dir = lockDir(nome);
+
+    mkdirSync(join(internalDir(), "locks"), { recursive: true });
+
+    const limite = Date.now() + timeoutMs;
+    let espera = ESPERA_INICIAL_MS;
+
+    while (true) {
+        try {
+            mkdirSync(dir);
+            break;
+        } catch (error) {
+            if (codigoDoErro(error) !== "EEXIST") {
+                throw error;
+            }
+        }
+
+        if (removerSeAbandonada(dir, staleMs)) {
+            continue;
+        }
+
+        if (Date.now() >= limite) {
+            throw new Error(`Tempo esgotado esperando a trava "${nome}" (${timeoutMs} ms).`);
+        }
+        dormirSync(Math.min(espera, Math.max(limite - Date.now(), 1)));
+        espera = Math.min(espera * 2, ESPERA_MAXIMA_MS);
+    }
+
+    try {
+        return fn();
     } finally {
         rmSync(dir, { recursive: true, force: true });
     }
