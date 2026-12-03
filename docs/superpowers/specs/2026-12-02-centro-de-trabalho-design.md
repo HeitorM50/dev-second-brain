@@ -113,6 +113,7 @@ reler o repositório).
 | Opção | Veredito |
 |---|---|
 | **Dropbox grátis (2 GB) + plugin Remotely Save no iPhone + rclone no notebook** ✅ | Grátis; o Remotely Save suporta Dropbox na versão gratuita |
+| Google Drive + Remotely Save | Descartado: o Remotely Save só sincroniza Google Drive na versão PRO, uma assinatura do plugin. O plano Google One (mais espaço) **não** libera isso. O Obsidian iOS também não abre pastas do Google Drive pelo app Arquivos |
 | iCloud via rclone | Descartado: Linux não tem cliente oficial, e o token expira a cada 30 dias (quebraria calado) |
 | Git no celular (Obsidian Git / Working Copy) | Descartado: o mobile é "muito instável" segundo o próprio plugin; o push no Working Copy é pago |
 | Syncthing | Descartado: não há app oficial para iOS; o Möbius Sync é pago |
