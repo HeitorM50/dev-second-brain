@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { accessSync, constants as fsConstants, existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { delimiter, dirname, join } from "node:path";
 import { recordHealth } from "../health.js";
 import { commitVault } from "./git.js";
 import { withLockSync } from "./lock.js";
@@ -62,10 +62,41 @@ export type PendenciaComData = {
 
 const ORCA_TIMEOUT_MS = 30_000;
 
-/** Binário do Orca usado pelo motor (`BRAIN_ORCA_BIN` ou `orca`). */
-export function orcaBin(): string {
-    const envBin = process.env["BRAIN_ORCA_BIN"]?.trim();
-    return envBin !== undefined && envBin.length > 0 ? envBin : "orca";
+/** Procura um executável pelo nome nas pastas do PATH; devolve o caminho ou `null`. */
+function acharNoPath(nome: string, pathVar: string): string | null {
+    for (const dir of pathVar.split(delimiter)) {
+        if (dir.length === 0) {
+            continue;
+        }
+        const candidato = join(dir, nome);
+        try {
+            accessSync(candidato, fsConstants.X_OK);
+            return candidato;
+        } catch {
+            // não está nesta pasta (ou não é executável): tenta a próxima
+        }
+    }
+    return null;
+}
+
+/**
+ * Binário do Orca usado pelo motor. Ordem:
+ * 1. `BRAIN_ORCA_BIN` (override explícito, usado nos testes);
+ * 2. `ORCA_CLI_COMMAND` (o Orca exporta em algumas sessões);
+ * 3. `orca-ide` no PATH: fica em `~/.local/bin` e funciona fora dos terminais do Orca;
+ * 4. `orca` no PATH: no Linux, só existe dentro dos terminais do Orca (é um shim), e fora
+ *    dele o nome pode ser o leitor de tela do GNOME. Por isso vem depois do `orca-ide`.
+ * Se nada for achado, devolve `orca` (o erro ENOENT aparece na seção Saúde).
+ */
+export function orcaBin(env: NodeJS.ProcessEnv = process.env): string {
+    for (const chave of ["BRAIN_ORCA_BIN", "ORCA_CLI_COMMAND"]) {
+        const valor = env[chave]?.trim();
+        if (valor !== undefined && valor.length > 0) {
+            return valor;
+        }
+    }
+    const pathVar = env["PATH"] ?? "";
+    return acharNoPath("orca-ide", pathVar) ?? acharNoPath("orca", pathVar) ?? "orca";
 }
 
 /** Caminho de `<BRAIN_HOME>/caixa.md`. */

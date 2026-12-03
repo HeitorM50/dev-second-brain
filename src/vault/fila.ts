@@ -76,11 +76,9 @@ export function enviosPath(): string {
     return join(internalDir(), "envios.json");
 }
 
-/** Binário do Orca usado pelo motor (`BRAIN_ORCA_BIN` ou `orca`). */
-export function orcaBin(): string {
-    const custom = process.env["BRAIN_ORCA_BIN"]?.trim();
-    return custom !== undefined && custom.length > 0 ? custom : "orca";
-}
+// Fonte única da escolha do binário do Orca: ver `orcaBin` em caixa.ts.
+export { orcaBin } from "./caixa.js";
+import { orcaBin } from "./caixa.js";
 
 /** Monta um link `obsidian://open` para um arquivo relativo à raiz do vault. */
 export function obsidianLink(relativePath: string): string {
