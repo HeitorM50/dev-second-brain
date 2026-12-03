@@ -1,1 +1,6 @@
-/* Estilos da peça layout. */
+/* Estilos auxiliares do layout das laterais (somente variáveis do tema do Obsidian). */
+
+.workspace-leaf-content[data-type="brain-todo"],
+.workspace-leaf-content[data-type="brain-agenda"] {
+    background: var(--background-secondary);
+}
