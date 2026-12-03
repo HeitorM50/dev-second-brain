@@ -22,11 +22,27 @@ function printUsage(stream: NodeJS.WriteStream): void {
     stream.write(
         [
             "Uso:",
-            "  brain projetos",
+            "  brain projetos [--json]",
             "  brain projetos add <slug> --repo <path> [--nome N] [--ritmo semanal] [--reuniao terça]",
             "",
         ].join("\n"),
     );
+}
+
+function renderJson(): number {
+    const projects = listProjects();
+    const payload = {
+        projetos: projects.map((p) => ({
+            slug: p.slug,
+            nome: p.nome,
+            status: p.status,
+            repo: p.repo.length > 0 ? p.repo : null,
+            ritmo: Number.isFinite(p.ritmoDias) ? formatRitmo(p.ritmoDias) : null,
+            reuniao: p.reuniao ?? null,
+        })),
+    };
+    process.stdout.write(`${JSON.stringify(payload, null, 2)}\n`);
+    return 0;
 }
 
 function renderTable(): number {
@@ -148,6 +164,15 @@ export async function run(args: string[]): Promise<number> {
     if (sub === "--help" || sub === "-h") {
         printUsage(process.stdout);
         return 0;
+    }
+
+    if (sub === "--json") {
+        if (rest.length > 0) {
+            process.stderr.write(`Argumento inesperado em "projetos --json": "${rest[0]}".\n`);
+            printUsage(process.stderr);
+            return 2;
+        }
+        return renderJson();
     }
 
     if (sub === "add") {

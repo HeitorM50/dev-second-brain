@@ -6,7 +6,29 @@ import { recordHealth } from "../health.js";
 import { commitVault } from "./git.js";
 import { withLockSync } from "./lock.js";
 import { brainHome, internalDir } from "./paths.js";
+import {
+    PENDENCIAS_LOCK_NAME,
+    appendPendenciaToMarkdown,
+    formatDataCompleta,
+    formatDataCurta,
+    formatLocalIsoDate,
+    formatPendenciaLine,
+    isValidHora,
+    isValidIsoDate,
+    parsePendenciasDetalhadas,
+    pendenciasPath,
+} from "./pendencias.js";
 import { listProjects } from "./projects.js";
+
+export {
+    appendPendenciaToMarkdown,
+    formatDataCompleta,
+    formatDataCurta,
+    formatLocalIsoDate,
+    isValidHora,
+    isValidIsoDate,
+    pendenciasPath,
+};
 
 export type CaixaItem = {
     id: string;
@@ -104,11 +126,6 @@ export function caixaPath(): string {
     return join(brainHome(), "caixa.md");
 }
 
-/** Caminho de `<BRAIN_HOME>/pendencias.md`. */
-export function pendenciasPath(): string {
-    return join(brainHome(), "pendencias.md");
-}
-
 /** Caminho de `<BRAIN_HOME>/.brain/caixa.json`. */
 export function caixaStatePath(): string {
     return join(internalDir(), "caixa.json");
@@ -145,43 +162,6 @@ function writeAtomic(targetPath: string, content: string): void {
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/** Valida uma data real no formato `AAAA-MM-DD`. */
-export function isValidIsoDate(value: string): boolean {
-    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-    if (match === null) {
-        return false;
-    }
-    const year = Number.parseInt(match[1] ?? "", 10);
-    const month = Number.parseInt(match[2] ?? "", 10);
-    const day = Number.parseInt(match[3] ?? "", 10);
-    if (month < 1 || month > 12 || day < 1 || day > 31) {
-        return false;
-    }
-    const d = new Date(Date.UTC(year, month - 1, day));
-    return (
-        d.getUTCFullYear() === year
-        && d.getUTCMonth() === month - 1
-        && d.getUTCDate() === day
-    );
-}
-
-/** Valida um horário no formato `HH:MM` (00:00 a 23:59). */
-export function isValidHora(value: string): boolean {
-    return /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
-}
-
-/** Converte `AAAA-MM-DD` em `dd/mm`. */
-export function formatDataCurta(isoDate: string): string {
-    const [, month, day] = isoDate.split("-");
-    return `${day}/${month}`;
-}
-
-/** Converte `AAAA-MM-DD` em `dd/mm/AAAA` (preservando o ano). */
-export function formatDataCompleta(isoDate: string): string {
-    const [year, month, day] = isoDate.split("-");
-    return `${day}/${month}/${year}`;
 }
 
 /** Hash determinístico de uma linha da caixa baseado no texto normalizado e na data/hora. */
@@ -337,85 +317,6 @@ export function listarPendentes(): CaixaItem[] {
 /** Devolve `true` se há pelo menos uma linha não processada em `caixa.md`. */
 export function temNovidade(): boolean {
     return listarPendentes().length > 0;
-}
-
-function formatPendenciaLine(titulo: string, data?: string, hora?: string): string {
-    const cleanTitle = titulo.trim().replace(/\s+/g, " ");
-    if (data !== undefined) {
-        const completa = formatDataCompleta(data);
-        const sufixoHora = hora !== undefined ? ` ${hora}` : "";
-        return `- [ ] ${cleanTitle} (📅 ${completa}${sufixoHora})`;
-    }
-    return `- [ ] ${cleanTitle}`;
-}
-
-function matchesSectionHeading(line: string, sectionName: string): boolean {
-    const match = /^##\s+(.+?)\s*$/.exec(line);
-    if (match === null) {
-        return false;
-    }
-    const heading = match[1] ?? "";
-    if (sectionName === "Pessoal") {
-        return heading.toLowerCase() === "pessoal";
-    }
-    return heading === sectionName;
-}
-
-/**
- * Acrescenta `line` à seção `## <secao>` de `pendencias.md` (criando a seção se não existir).
- * Evita duplicar exatamente a mesma linha dentro da seção.
- */
-export function appendPendenciaToMarkdown(
-    existing: string,
-    secao: string,
-    line: string,
-): string {
-    const base = existing.trim().length === 0 ? "# Pendências\n\n" : existing.replace(/\r\n/g, "\n");
-    const lines = base.split("\n");
-    const hasTrailingNewline = base.endsWith("\n");
-    if (hasTrailingNewline && lines[lines.length - 1] === "") {
-        lines.pop();
-    }
-
-    const sectionIdx = lines.findIndex((l) => matchesSectionHeading(l, secao));
-    if (sectionIdx === -1) {
-        const prefix = lines.length > 0 && lines[lines.length - 1] !== "" ? [...lines, ""] : [...lines];
-        return `${[...prefix, `## ${secao}`, "", line].join("\n")}\n`;
-    }
-
-    let nextHeadingIdx = lines.length;
-    for (let i = sectionIdx + 1; i < lines.length; i++) {
-        if (/^##\s+/.test(lines[i] ?? "")) {
-            nextHeadingIdx = i;
-            break;
-        }
-    }
-
-    // Verifica se a linha exata já existe dentro desta seção
-    for (let i = sectionIdx + 1; i < nextHeadingIdx; i++) {
-        if ((lines[i] ?? "").trim() === line.trim()) {
-            return `${lines.join("\n")}\n`;
-        }
-    }
-
-    // Insere logo após a última linha não vazia da seção
-    let insertIdx = nextHeadingIdx;
-    while (insertIdx > sectionIdx + 1 && (lines[insertIdx - 1] ?? "").trim() === "") {
-        insertIdx--;
-    }
-
-    const updated = [...lines];
-    if (insertIdx === sectionIdx + 1) {
-        // Seção ainda vazia (só cabeçalho): coloca linha em branco antes do item
-        updated.splice(insertIdx, 0, "", line);
-        if (nextHeadingIdx < lines.length && (updated[insertIdx + 2] ?? "").trim() !== "") {
-            updated.splice(insertIdx + 2, 0, "");
-        }
-    } else {
-        updated.splice(insertIdx, 0, line);
-    }
-
-    return `${updated.join("\n")}\n`;
 }
 
 function extractEventIdFromOrcaResponse(rawStdout: string): string {
@@ -584,7 +485,7 @@ function createCalendarEvent(params: {
  * faz `commitVault` e registra `recordHealth("caixa", ...)`.
  */
 export function aplicarClassificacoes(inputs: AplicarItemInput[]): AplicarResultado {
-    return withLockSync("caixa", () => aplicarClassificacoesSemTrava(inputs));
+    return withLockSync(PENDENCIAS_LOCK_NAME, () => aplicarClassificacoesSemTrava(inputs));
 }
 
 function aplicarClassificacoesSemTrava(inputs: AplicarItemInput[]): AplicarResultado {
@@ -753,44 +654,10 @@ function aplicarClassificacoesSemTrava(inputs: AplicarItemInput[]): AplicarResul
     };
 }
 
-function toIsoDateLocal(date: Date): string {
-    const y = String(date.getFullYear()).padStart(4, "0");
-    const m = String(date.getMonth() + 1).padStart(2, "0");
-    const d = String(date.getDate()).padStart(2, "0");
-    return `${y}-${m}-${d}`;
-}
-
-function resolveDayMonthClosest(day: number, month: number, referencia: Date): string | null {
-    const refYear = referencia.getFullYear();
-    const refStartMs = new Date(refYear, referencia.getMonth(), referencia.getDate()).getTime();
-
-    let bestIso: string | null = null;
-    let bestDiff = Number.POSITIVE_INFINITY;
-
-    for (const year of [refYear - 1, refYear, refYear + 1]) {
-        const iso = `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-        if (!isValidIsoDate(iso)) {
-            continue;
-        }
-        const candMs = new Date(year, month - 1, day).getTime();
-        const diff = Math.abs(candMs - refStartMs);
-        if (diff < bestDiff) {
-            bestDiff = diff;
-            bestIso = iso;
-        }
-    }
-
-    return bestIso;
-}
-
-const PENDENCIA_UNCHECKED_RE = /^\s*-\s+\[\s\]\s+(.+)$/;
-const DATE_MARKER_DMY_RE = /\(\s*📅\s*(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{2}:\d{2}))?\s*\)/;
-const DATE_MARKER_DM_RE = /\(\s*📅\s*(\d{1,2})\/(\d{1,2})(?:\s+(\d{2}:\d{2}))?\s*\)/;
-const DATE_MARKER_ISO_RE = /\(\s*📅\s*(\d{4}-\d{2}-\d{2})(?:\s+(\d{2}:\d{2}))?\s*\)/;
-
 /**
  * Lê `pendencias.md` e devolve pendências em aberto (`- [ ]`) com data `<= dataLimiteIso` (`AAAA-MM-DD`).
- * Aceita `(📅 dd/mm/AAAA)`, `(📅 dd/mm)` (retrocompatível) e `(📅 AAAA-MM-DD)`, com hora opcional.
+ * Reaproveita o parser de `pendencias.ts`, garantindo que marcadores `➕`/`✅` nunca vazem
+ * para o título mostrado na seção Hoje.
  */
 export function listarPendenciasAte(
     dataLimiteIso: string,
@@ -802,67 +669,19 @@ export function listarPendenciasAte(
     }
 
     const content = readFileSync(file, "utf-8");
+    const { itens } = parsePendenciasDetalhadas(content, referencia);
     const result: PendenciaComData[] = [];
-    let currentSecao = "Pessoal";
 
-    for (const rawLine of content.split(/\r?\n/)) {
-        const headingMatch = /^##\s+(.+?)\s*$/.exec(rawLine.trim());
-        if (headingMatch !== null) {
-            currentSecao = (headingMatch[1] ?? "Pessoal").trim();
+    for (const item of itens) {
+        if (item.feito || item.prazo === null || item.prazo > dataLimiteIso) {
             continue;
         }
-
-        const itemMatch = PENDENCIA_UNCHECKED_RE.exec(rawLine);
-        if (itemMatch === null) {
-            continue;
-        }
-
-        const body = (itemMatch[1] ?? "").trim();
-        let dataIso: string | null = null;
-        let hora: string | undefined;
-        let titulo = body;
-
-        const isoMatch = DATE_MARKER_ISO_RE.exec(body);
-        const dmyMatch = isoMatch === null ? DATE_MARKER_DMY_RE.exec(body) : null;
-        const dmMatch = isoMatch === null && dmyMatch === null ? DATE_MARKER_DM_RE.exec(body) : null;
-
-        if (isoMatch !== null) {
-            const candidate = isoMatch[1] ?? "";
-            if (isValidIsoDate(candidate)) {
-                dataIso = candidate;
-                hora = isoMatch[2] !== undefined && isValidHora(isoMatch[2]) ? isoMatch[2] : undefined;
-                titulo = body.replace(DATE_MARKER_ISO_RE, "").trim();
-            }
-        } else if (dmyMatch !== null) {
-            const day = String(Number.parseInt(dmyMatch[1] ?? "", 10)).padStart(2, "0");
-            const month = String(Number.parseInt(dmyMatch[2] ?? "", 10)).padStart(2, "0");
-            const year = dmyMatch[3] ?? "";
-            const candidate = `${year}-${month}-${day}`;
-            if (isValidIsoDate(candidate)) {
-                dataIso = candidate;
-                hora = dmyMatch[4] !== undefined && isValidHora(dmyMatch[4]) ? dmyMatch[4] : undefined;
-                titulo = body.replace(DATE_MARKER_DMY_RE, "").trim();
-            }
-        } else if (dmMatch !== null) {
-            const day = Number.parseInt(dmMatch[1] ?? "", 10);
-            const month = Number.parseInt(dmMatch[2] ?? "", 10);
-            dataIso = resolveDayMonthClosest(day, month, referencia);
-            hora = dmMatch[3] !== undefined && isValidHora(dmMatch[3]) ? dmMatch[3] : undefined;
-            titulo = body.replace(DATE_MARKER_DM_RE, "").trim();
-        }
-
-        if (dataIso === null) {
-            continue;
-        }
-
-        if (dataIso <= dataLimiteIso) {
-            result.push({
-                secao: currentSecao,
-                titulo: titulo.length > 0 ? titulo : body,
-                data: dataIso,
-                ...(hora !== undefined ? { hora } : {}),
-            });
-        }
+        result.push({
+            secao: item.categoria,
+            titulo: item.texto,
+            data: item.prazo,
+            ...(item.hora !== null ? { hora: item.hora } : {}),
+        });
     }
 
     return result.sort((a, b) => {
@@ -871,9 +690,4 @@ export function listarPendenciasAte(
         }
         return (a.hora ?? "99:99").localeCompare(b.hora ?? "99:99");
     });
-}
-
-/** Formata um `Date` para `AAAA-MM-DD` no fuso local. */
-export function formatLocalIsoDate(date: Date): string {
-    return toIsoDateLocal(date);
 }
