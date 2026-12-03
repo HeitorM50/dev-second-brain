@@ -89,10 +89,11 @@ describe("script de migração scripts/migrar.ts", () => {
         // taskflow NÃO migra
         assert.equal(getProject("taskflow"), null);
 
-        // As 7 notas de notes/dev-second-brain foram copiadas com conteúdo/frontmatter idêntico
+        // Todas as notas de notes/dev-second-brain foram copiadas com conteúdo/frontmatter idêntico.
+        // Sem número fixo: cada decisão registrada acrescenta uma nota (o deepEqual abaixo é a garantia).
         const srcDsbDir = join(REPO_ROOT, "notes", "dev-second-brain");
         const srcFiles = readdirSync(srcDsbDir).filter((name) => name.endsWith(".md")).sort();
-        assert.equal(srcFiles.length, 7);
+        assert.ok(srcFiles.length > 0);
 
         const destDsbDir = join(projectDir("dev-second-brain"), "decisoes");
         const destFiles = readdirSync(destDsbDir).filter((name) => name.endsWith(".md")).sort();
