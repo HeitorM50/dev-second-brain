@@ -40,5 +40,7 @@
     "noUncheckedSideEffectImports": true,
     "moduleDetection": "force",
     "skipLibCheck": true,
-  }
+  },
+  // O plugin do Obsidian tem tsconfig e dependências próprios (obsidian-plugin/tsconfig.json).
+  "exclude": ["node_modules", "obsidian-plugin"]
 }

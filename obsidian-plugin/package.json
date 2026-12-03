@@ -1,0 +1,19 @@
+{
+  "name": "brain-painel",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Painel interativo do segundo cérebro no Obsidian (desktop).",
+  "scripts": {
+    "build": "node esbuild.config.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test \"src/**/*.test.ts\"",
+    "instalar": "npm run build && node scripts/instalar.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "esbuild": "^0.28.2",
+    "obsidian": "^1.16.0",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}

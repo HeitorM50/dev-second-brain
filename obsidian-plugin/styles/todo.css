@@ -1,0 +1,211 @@
+/* Estilos da view To-do (somente variáveis do tema do Obsidian). */
+
+.brain-todo-view {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 10px 12px;
+    height: 100%;
+    box-sizing: border-box;
+    color: var(--text-normal);
+}
+
+.brain-todo-cabecalho {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.brain-todo-titulo {
+    font-size: var(--font-ui-medium);
+    font-weight: 600;
+    color: var(--text-normal);
+}
+
+.brain-todo-form {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.brain-todo-input {
+    width: 100%;
+    box-sizing: border-box;
+    background: var(--background-primary);
+    color: var(--text-normal);
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--radius-s);
+    padding: 6px 8px;
+    font-size: var(--font-ui-small);
+}
+
+.brain-todo-form-controles {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.brain-todo-select {
+    flex: 1;
+    min-width: 0;
+    font-size: var(--font-ui-small);
+}
+
+.brain-todo-btn-adicionar {
+    flex-shrink: 0;
+    font-size: var(--font-ui-small);
+    padding: 4px 10px;
+}
+
+.brain-todo-view .is-hidden {
+    display: none;
+}
+
+.brain-todo-erro {
+    padding: 8px 10px;
+    border-radius: var(--radius-s);
+    border: 1px solid var(--color-red);
+    background: var(--background-modifier-error);
+    color: var(--text-on-accent);
+    font-size: var(--font-ui-smaller);
+    line-height: 1.4;
+    word-break: break-word;
+}
+
+.brain-todo-lista {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    overflow-y: auto;
+    flex: 1;
+    min-height: 0;
+}
+
+.brain-todo-vazio {
+    color: var(--text-muted);
+    font-size: var(--font-ui-small);
+    padding: 12px 4px;
+    text-align: center;
+}
+
+.brain-todo-grupo {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.brain-todo-grupo-cabecalho {
+    font-size: var(--font-ui-smaller);
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-muted);
+    padding: 2px 2px 4px;
+    border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.brain-todo-itens {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.brain-todo-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 5px 4px;
+    border-radius: var(--radius-s);
+}
+
+.brain-todo-item:hover {
+    background: var(--background-modifier-hover);
+}
+
+.brain-todo-checkbox {
+    margin-top: 2px;
+    flex-shrink: 0;
+    cursor: pointer;
+}
+
+.brain-todo-item-corpo {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.brain-todo-item-texto {
+    font-size: var(--font-ui-small);
+    line-height: 1.35;
+    word-break: break-word;
+    color: var(--text-normal);
+}
+
+.brain-todo-item-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    font-size: var(--font-ui-smaller);
+    color: var(--text-muted);
+}
+
+.brain-todo-idade {
+    color: var(--text-faint);
+}
+
+.brain-todo-prazo {
+    color: var(--text-muted);
+}
+
+.brain-todo-prazo--hoje {
+    color: var(--interactive-accent);
+    font-weight: 500;
+}
+
+.brain-todo-prazo--vencido {
+    color: var(--text-error);
+    font-weight: 600;
+}
+
+.brain-todo-btn-remover {
+    flex-shrink: 0;
+    opacity: 0.55;
+    padding: 2px;
+}
+
+.brain-todo-item:hover .brain-todo-btn-remover,
+.brain-todo-btn-remover:focus-visible {
+    opacity: 1;
+}
+
+.brain-todo-girando svg {
+    animation: brain-girar 1s linear infinite;
+}
+
+@keyframes brain-girar {
+    from {
+        transform: rotate(0deg);
+    }
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+.brain-todo-modal-texto {
+    color: var(--text-muted);
+    margin: 8px 0 16px;
+    word-break: break-word;
+}
+
+.brain-todo-modal-acoes {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+}

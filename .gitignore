@@ -57,3 +57,6 @@ logs
 
 CLAUDE.md
 .claude/
+# Plugin do Obsidian
+obsidian-plugin/node_modules/
+obsidian-plugin/dist/

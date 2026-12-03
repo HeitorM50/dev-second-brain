@@ -1,0 +1,9 @@
+{
+  "id": "brain-painel",
+  "name": "Brain Painel",
+  "version": "0.1.0",
+  "minAppVersion": "1.5.0",
+  "description": "Coordenador no Orca, fila do GitHub, To-do e agenda do segundo cérebro.",
+  "author": "Heitor Ricardo",
+  "isDesktopOnly": true
+}

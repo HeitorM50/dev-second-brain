@@ -1,0 +1,38 @@
+.brain-areas {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+    gap: var(--size-4-3);
+}
+
+.brain-areas-card {
+    padding: var(--size-4-3);
+    border: 1px solid var(--color-blue);
+    border-radius: var(--radius-m);
+    background: var(--background-secondary);
+}
+
+.brain-areas-card[data-area-cor="1"] {
+    border-color: var(--color-green);
+}
+
+.brain-areas-card[data-area-cor="2"] {
+    border-color: var(--color-orange);
+}
+
+.brain-areas-card[data-area-cor="3"] {
+    border-color: var(--color-purple);
+}
+
+.brain-areas-cabecalho {
+    display: flex;
+    align-items: center;
+    gap: var(--size-4-2);
+}
+
+.brain-areas-titulo {
+    margin: 0;
+}
+
+.brain-areas-links > :last-child {
+    margin-bottom: 0;
+}
