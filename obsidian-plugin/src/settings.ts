@@ -10,6 +10,8 @@ export type ConfigPainel = {
     orcaBin: string;
     /** Pasta com os estados das Runs do /orquestrar. */
     runsDir: string;
+    /** Marca que o layout já foi montado uma vez sozinho (não fica nas configurações visíveis). */
+    layoutMontado: boolean;
 };
 
 export const CONFIG_PADRAO: ConfigPainel = {
@@ -17,9 +19,10 @@ export const CONFIG_PADRAO: ConfigPainel = {
     ghBin: "/usr/bin/gh",
     orcaBin: join(homedir(), ".local/bin/orca-ide"),
     runsDir: join(homedir(), ".local/share/orquestrate/runs"),
+    layoutMontado: false,
 };
 
-const CAMPOS: Array<[keyof ConfigPainel, string, string]> = [
+const CAMPOS: Array<[Exclude<keyof ConfigPainel, "layoutMontado">, string, string]> = [
     ["brainBin", "Comando brain", "Caminho do CLI do segundo cérebro."],
     ["ghBin", "Comando gh", "Caminho do GitHub CLI."],
     ["orcaBin", "Comando do Orca", "Caminho do orca-ide (funciona fora dos terminais do Orca)."],

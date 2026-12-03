@@ -48,6 +48,16 @@ async function montarLayout(plugin: BrainPainel): Promise<void> {
 }
 
 export function registrarLayout(plugin: BrainPainel): void {
+    // Primeira carga do plugin: monta o layout sozinho, uma vez só. Depois disso o usuário
+    // pode rearranjar à vontade, e o comando abaixo remonta quando ele quiser.
+    plugin.app.workspace.onLayoutReady(() => {
+        if (plugin.config.layoutMontado || plugin.app.workspace.getLeavesOfType(TIPO_VIEW_TODO).length > 0) return;
+        void montarLayout(plugin).then(async () => {
+            plugin.config.layoutMontado = true;
+            await plugin.salvarConfig();
+        });
+    });
+
     plugin.addCommand({
         id: "montar-layout",
         name: "Montar layout",
