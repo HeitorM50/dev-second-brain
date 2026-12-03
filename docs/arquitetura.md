@@ -229,6 +229,8 @@ Cinco ideias sustentam o desenho. Cada uma tem a decisão correspondente na
 | `painel.ts` | Escreve as seções automáticas do `Início.md` entre marcadores, sem tocar no seu texto |
 | `revisao.ts` | Propostas em `revisao-pendente.md`: gera, lê o que você marcou e grava as notas aprovadas |
 | `caixa.ts` | A caixa de pendências do celular, as pendências classificadas e os eventos do Calendar (sem duplicar) |
+| `pendencias.ts` | Parser e escrita atômica de `pendencias.md` (IDs estáveis, marcadores `➕`/`✅`, mesma trava `"caixa"` da automação do celular) |
+| `agenda.ts` | Leitura do Google Calendar via Orca (`--from`/`--to`) e cache local em `.brain/agenda-cache.json` |
 | `fila.ts` | A fila de e-mail, o destinatário (`.brain/config.json`) e o controle de envios por dia |
 | `ritual.ts` | O ciclo semanal ancorado no dia da reunião do projeto |
 
@@ -240,7 +242,8 @@ Cinco ideias sustentam o desenho. Cada uma tem a decisão correspondente na
 | `commands/hook.ts` | **Os hooks do Claude Code.** `session-start` injeta o `estado.md` do projeto da pasta atual; `session-end` dispara, em segundo plano, o resumo da sessão que grava o log e reescreve o estado |
 | `commands/painel.ts` · `esfriando.ts` · `hoje.ts` | O painel, a lista de projetos parados e a agenda de hoje e amanhã |
 | `commands/caixa.ts` · `revisar.ts` · `ritual.ts` · `fila.ts` · `resumo.ts` | Os pedaços que as automações chamam: caixa do celular, revisão do log, ritual semanal, fila e envio do e-mail |
-| `commands/init.ts` · `projetos.ts` · `estado.ts` · `log.ts` | Uso direto no terminal: criar o vault, registrar projetos, ler e escrever o estado e o log |
+| `commands/init.ts` · `projetos.ts` · `estado.ts` · `log.ts` | Uso direto no terminal: criar o vault, registrar projetos (`projetos --json` lista em JSON), ler e escrever o estado e o log |
+| `commands/pendencias.ts` · `agenda.ts` | Interface JSON do motor para o painel no Obsidian: CRUD de `pendencias.md` e consulta de agenda com fallback para cache |
 
 **Automações e instalação** (`scripts/*`):
 
@@ -256,6 +259,19 @@ Cinco ideias sustentam o desenho. Cada uma tem a decisão correspondente na
 > Tudo que sabe **onde os dados da busca estão guardados** vive em `store.ts`. Trocar JSON
 > por um banco um dia significa reescrever esse arquivo e mais nada. Do mesmo modo, tudo
 > que sabe **onde o vault está** vive em `src/vault/paths.ts`.
+
+### Comandos JSON para o painel interativo
+
+Para manter o motor como único escritor dos arquivos `.md` do vault, o plugin do Obsidian lê e grava dados estruturados chamando o CLI `brain` com `--json`:
+
+| Comando | O que faz |
+|---|---|
+| `brain projetos --json` | Lista os projetos registrados (`slug`, `nome`, `status`, `repo`, `ritmo`, `reuniao`) |
+| `brain pendencias listar --json [--todas]` | Lê `pendencias.md` agrupado por seção `##`, com IDs estáveis de 16 hex; omite concluídas por padrão |
+| `brain pendencias adicionar --categoria <c> --texto <t> [--prazo AAAA-MM-DD] [--hora HH:MM] --json` | Acrescenta uma pendência com marcador `➕ AAAA-MM-DD` (criando a seção se necessário), sob a trava `"caixa"`, e faz commit no vault |
+| `brain pendencias concluir --id <id> --json` | Marca `- [x]` e acrescenta `✅ AAAA-MM-DD`, fazendo commit no vault (código `1` se o ID não existir) |
+| `brain pendencias remover --id <id> --json` | Remove a linha de `pendencias.md` e faz commit no vault (código `1` se o ID não existir) |
+| `brain agenda --json [--de AAAA-MM-DD] [--ate AAAA-MM-DD]` | Busca eventos no Orca (padrão: mês atual) e grava em `.brain/agenda-cache.json`; em falha, devolve `origem: "cache"` ou `"indisponivel"` com código `0` |
 
 ---
 
