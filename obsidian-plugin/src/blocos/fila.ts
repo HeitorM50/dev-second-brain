@@ -207,11 +207,11 @@ async function consultarRepositorio(
 async function consultarParaMim(plugin: BrainPainel): Promise<{ itens: ItemFila[]; avisos: string[] }> {
     const [resultadoIssues, resultadoPrs] = await Promise.allSettled([
         plugin.gh([
-            "search", "issues", "--assignee", "@me", "--state", "open", "--limit", "1000",
+            "search", "issues", "--assignee", "@me", "--state", "open", "--limit", "100",
             "--sort", "updated", "--order", "desc", "--json", "number,title,url,repository,assignees,updatedAt",
         ]),
         plugin.gh([
-            "search", "prs", "--review-requested", "@me", "--state", "open", "--limit", "1000",
+            "search", "prs", "--review-requested", "@me", "--state", "open", "--limit", "100",
             "--sort", "updated", "--order", "desc", "--json", "number,title,url,repository,isDraft,updatedAt",
         ]),
     ]);
