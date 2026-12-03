@@ -760,7 +760,7 @@ describe("CLI brain hoje (com e sem Orca)", () => {
             ),
         );
         // O evento inteiro está numa única linha (sem quebras injetadas)
-        const eventLines = block.split("\n").filter((l) => l.startsWith("- 10:00–10:30 · "));
+        const eventLines = block.split("\n").filter((l) => l.startsWith("> - 10:00–10:30 · "));
         assert.equal(eventLines.length, 1);
     });
 

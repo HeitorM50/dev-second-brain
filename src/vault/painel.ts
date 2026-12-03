@@ -40,6 +40,44 @@ function normalizeSectionBody(markdown: string): string {
 }
 
 /**
+ * Tipo de callout do Obsidian usado em cada seção do painel. Callout é sintaxe nativa
+ * (`> [!tipo] Título`): vira uma caixa com ícone e cor do tema, inclusive no iPhone, onde
+ * snippets CSS não chegam. `recolhido` gera `[!tipo]-`, que começa fechado.
+ * Seções fora deste mapa continuam como Markdown puro.
+ */
+const CALLOUT_POR_SECAO: Record<string, { tipo: string; recolhido?: boolean }> = {
+    hoje: { tipo: "todo" },
+    projetos: { tipo: "abstract" },
+    esfriando: { tipo: "warning" },
+    sugestoes: { tipo: "tip" },
+    revisao: { tipo: "question" },
+    saude: { tipo: "info", recolhido: true },
+};
+
+/**
+ * Converte o Markdown de uma seção (`## Título` + corpo) em callout. Função pura: não lê
+ * nem grava nada. Se a seção não estiver no mapa ou não começar com `## `, devolve igual.
+ */
+export function comoCallout(id: string, markdown: string): string {
+    const config = CALLOUT_POR_SECAO[id];
+    const linhas = markdown.replace(/\r\n/g, "\n").replace(/^\n+/, "").replace(/\n+$/, "").split("\n");
+    const titulo = /^##\s+(.+?)\s*$/.exec(linhas[0] ?? "");
+    if (config === undefined || titulo === null) {
+        return markdown;
+    }
+
+    // Linhas em branco logo após o título viram nada (o callout já separa o título do corpo).
+    let corpo = linhas.slice(1);
+    while (corpo.length > 0 && corpo[0]?.trim() === "") {
+        corpo = corpo.slice(1);
+    }
+
+    const cabecalho = `> [!${config.tipo}]${config.recolhido === true ? "-" : ""} ${titulo[1]}`;
+    // Linha vazia dentro do callout precisa ser ">" sozinho, senão o callout termina ali.
+    return [cabecalho, ...corpo.map((linha) => (linha.trim() === "" ? ">" : `> ${linha}`))].join("\n");
+}
+
+/**
  * Atualiza (ou acrescenta ao final) a seção `<id>` em `Início.md` delimitada por
  * `<!-- brain:<id>:inicio -->` e `<!-- brain:<id>:fim -->`.
  * Todo conteúdo fora desses marcadores é preservado byte a byte.
@@ -65,7 +103,7 @@ function renderSectionSemTrava(id: string, markdown: string): void {
 
     const startMarker = `<!-- brain:${cleanId}:inicio -->`;
     const endMarker = `<!-- brain:${cleanId}:fim -->`;
-    const inner = normalizeSectionBody(markdown);
+    const inner = normalizeSectionBody(comoCallout(cleanId, markdown));
 
     const startIdx = existing.indexOf(startMarker);
     let updated: string;

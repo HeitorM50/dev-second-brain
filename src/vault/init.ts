@@ -5,6 +5,11 @@ import { brainHome, internalDir, projectsDir } from "./paths.js";
 
 const INITIAL_FILES: Record<string, string> = {
     "Início.md": [
+        // `cssclasses: painel` liga o snippet CSS de cards só nesta nota (ver docs/guias/obsidian.md).
+        "---",
+        "cssclasses:",
+        "  - painel",
+        "---",
         "# Início",
         "",
         "> Painel do centro de trabalho. Seções automáticas serão geradas pelo motor `brain`.",

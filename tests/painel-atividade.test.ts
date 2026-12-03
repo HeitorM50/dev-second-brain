@@ -119,9 +119,9 @@ describe("painel (renderSection)", () => {
         const expected =
             cabecalhoOriginal +
             textoLivre1 +
-            "\n<!-- brain:projetos:inicio -->\n## Projetos ativos\n\n- A atualizado\n<!-- brain:projetos:fim -->\n" +
+            "\n<!-- brain:projetos:inicio -->\n> [!abstract] Projetos ativos\n> - A atualizado\n<!-- brain:projetos:fim -->\n" +
             textoEntreSecoes +
-            "\n<!-- brain:esfriando:inicio -->\n## Esfriando\n\n- B — 10 dias (ritmo: semanal)\n<!-- brain:esfriando:fim -->\n" +
+            "\n<!-- brain:esfriando:inicio -->\n> [!warning] Esfriando\n> - B — 10 dias (ritmo: semanal)\n<!-- brain:esfriando:fim -->\n" +
             textoFinal;
 
         assert.equal(finalContent, expected);

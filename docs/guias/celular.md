@@ -40,12 +40,14 @@ Este guia configura, a **custo zero**, o fluxo completo entre o seu iPhone e o s
 
 ### Qual é a pasta exata criada no Dropbox?
 
-Conforme a documentação oficial do **Remotely Save**, a integração com Dropbox usa o modo *App Folder* (pasta restrita do aplicativo, por privacidade):
+O Remotely Save usa o modo *App Folder* do Dropbox (uma pasta restrita ao plugin). **O nome da pasta raiz depende do idioma da conta Dropbox no momento em que ela foi criada**, e é o nome real, não só uma tradução visual:
 
-- **No `rclone` / API do Dropbox:** `dropbox:Apps/remotely-save/second-brain`
-- **No site ou app do Dropbox em português:** `Aplicativos > remotely-save > second-brain` (o Dropbox traduz visualmente `Apps` para `Aplicativos`, mas o caminho real no `rclone` continua sendo `Apps/remotely-save/second-brain`).
+- Conta em português: `dropbox:Aplicativos/remotely-save/second-brain`
+- Conta em inglês: `dropbox:Apps/remotely-save/second-brain`
 
-Se você der outro nome ao cofre no iPhone (por exemplo, `meu-vault`), o caminho será `dropbox:Apps/remotely-save/meu-vault`.
+Para descobrir qual é o seu, rode `rclone lsd dropbox:` depois do Passo 3.2. Se aparecer `Aplicativos`, crie o `rclone.env` do Passo 3.3, porque a unidade do systemd usa `Apps` por padrão.
+
+Se você der outro nome ao cofre no iPhone (por exemplo, `meu-vault`), troque o último trecho do caminho.
 
 ---
 
@@ -81,7 +83,8 @@ Siga as respostas no terminal:
 Confirme que o `rclone` enxerga a pasta do Remotely Save:
 
 ```bash
-rclone lsd dropbox:Apps/remotely-save
+rclone lsd dropbox:
+rclone lsf -R --max-depth 3 dropbox:Aplicativos   # ou dropbox:Apps, conforme o comando acima
 ```
 
 Você deve ver `second-brain` listado.
@@ -108,11 +111,15 @@ EOF
 Agora rode **uma única vez** o `bisync` com `--resync` para criar a base inicial (ele vai juntar o vault local `~/second-brain` com o Dropbox, ignorando `.git/`, `.brain/` e `.obsidian/workspace*`):
 
 ```bash
-rclone bisync ~/second-brain dropbox:Apps/remotely-save/second-brain \
+rclone bisync ~/second-brain dropbox:Aplicativos/remotely-save/second-brain \
   --filters-file ~/.config/second-brain/rclone-filtros.txt \
   --resync \
   --verbose
 ```
+
+> Troque `Aplicativos` por `Apps` se a sua conta estiver em inglês.
+>
+> **Se o Atalho já gravou no Dropbox antes deste passo**, os dois lados terão um `caixa.md` diferente, e o `--resync` mantém só um deles. Antes de rodar, veja o remoto com `rclone cat dropbox:Aplicativos/remotely-save/second-brain/caixa.md` e copie as linhas para o `~/second-brain/caixa.md` local.
 
 > Dica: se quiser ver o que seria copiado antes de rodar de verdade, adicione `--dry-run` no comando acima primeiro.
 
@@ -168,6 +175,8 @@ O Atalho serve para "cuspir" uma pendência em 5 segundos — digitando ou ditan
 ```
 
 *(Onde `[Data Formatada]` é a variável da Ação 2 e `[Entrada Fornecida]` é a variável da Ação 1. O separador `·` é o ponto médio, mas o motor também aceita `-` ou `|` se preferir.)*
+
+> O motor também aceita a linha sem o `- ` inicial e com `•` no lugar de `·`. Se a primeira linha gravada for literalmente `[Data Formatada] • [Entrada Fornecida]`, as variáveis não foram ligadas: toque no campo e escolha a variável azul, em vez de digitar o nome.
 
 Exemplo do que essa ação produz:
 
