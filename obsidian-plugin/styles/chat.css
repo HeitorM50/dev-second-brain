@@ -1,1 +1,59 @@
-/* Estilos da peça chat. */
+/* Estilos da peça chat (bloco brain-chat). Usa só variáveis do tema do Obsidian. */
+.brain-chat {
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--radius-m);
+    padding: var(--size-4-3);
+    background: var(--background-secondary);
+    display: flex;
+    flex-direction: column;
+    gap: var(--size-4-2);
+}
+.brain-chat--espera {
+    border-color: var(--text-warning);
+    box-shadow: 0 0 0 1px var(--text-warning);
+}
+.brain-chat__topo { display: flex; align-items: center; gap: var(--size-4-2); }
+.brain-chat__projeto { flex: 1; min-width: 0; }
+.brain-chat__estado {
+    font-size: var(--font-ui-smaller);
+    padding: 2px var(--size-4-2);
+    border-radius: var(--radius-l);
+    background: var(--background-modifier-hover);
+    color: var(--text-muted);
+}
+.brain-chat__estado--trabalhando { color: var(--text-accent); }
+.brain-chat__estado--esperando { background: var(--text-warning); color: var(--background-primary); font-weight: var(--font-semibold); }
+
+.brain-chat__run { display: flex; flex-direction: column; gap: var(--size-4-1); }
+.brain-chat__run-titulo { font-weight: var(--font-semibold); }
+.brain-chat__vazio, .brain-chat__resumo { color: var(--text-muted); font-size: var(--font-ui-small); }
+.brain-chat__trilha { display: flex; flex-wrap: wrap; gap: var(--size-4-1); }
+.brain-chat__fase {
+    font-size: var(--font-ui-smaller);
+    padding: 1px var(--size-4-2);
+    border-radius: var(--radius-s);
+    color: var(--text-faint);
+    border: 1px solid var(--background-modifier-border);
+}
+.brain-chat__fase.is-feita { color: var(--text-muted); }
+.brain-chat__fase.is-atual { background: var(--interactive-accent); color: var(--text-on-accent); border-color: transparent; font-weight: var(--font-semibold); }
+.brain-chat__pendentes { color: var(--text-warning); font-size: var(--font-ui-small); font-weight: var(--font-semibold); }
+.brain-chat__eventos { margin: 0; padding-left: var(--size-4-4); font-size: var(--font-ui-smaller); color: var(--text-muted); }
+
+.brain-chat__entrada { width: 100%; resize: vertical; font-family: var(--font-interface); }
+.brain-chat__botoes { display: flex; flex-wrap: wrap; gap: var(--size-4-2); }
+.brain-chat__abrir--evidencia { animation: brain-chat-pulso 1.6s ease-in-out infinite; }
+@keyframes brain-chat-pulso { 50% { box-shadow: 0 0 0 3px var(--text-warning); } }
+@media (prefers-reduced-motion: reduce) { .brain-chat__abrir--evidencia { animation: none; } }
+.brain-chat__aviso { color: var(--text-warning); font-size: var(--font-ui-small); }
+.brain-chat__aviso:empty { display: none; }
+.brain-chat__saida {
+    max-height: 22em;
+    overflow: auto;
+    margin: 0;
+    padding: var(--size-4-2);
+    font-size: var(--font-ui-smaller);
+    background: var(--background-primary);
+    border-radius: var(--radius-s);
+    white-space: pre-wrap;
+}
