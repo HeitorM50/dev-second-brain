@@ -130,7 +130,9 @@ criar_automacao() {
     if [[ "$BRAIN" != "$BRAIN_Q" ]]; then
       precheck="${precheck//"$BRAIN"/$BRAIN_Q}"
     fi
-    cmd+=(--precheck "$precheck")
+    # 300 s: as tarefas de IA rodam o agente dentro do precheck (modo sem aba)
+    # e levam alguns minutos; o padrão do Orca (60 s) as cortaria no meio.
+    cmd+=(--precheck "$precheck" --precheck-timeout 300)
   fi
 
   if [[ "$prompt" == "-" ]]; then

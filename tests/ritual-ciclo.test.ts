@@ -510,7 +510,9 @@ describe("scripts/automations.sh", () => {
         assert.match(res.stdout, /--name brain-resumo/);
         assert.match(res.stdout, /--name brain-ritual-verificar/);
         assert.match(res.stdout, /--name brain-roadmap/);
-        assert.match(res.stdout, /--model\\ sonnet|--model sonnet/);
+        // O roadmap roda sem aba: o agente vai dentro do precheck (agente-headless.sh) e o
+        // precheck termina com exit 1, então o Orca não recebe modelo nem prompt de agente.
+        assert.match(res.stdout, /agente-headless\.sh\\? roadmap/);
         assert.match(res.stdout, /--provider claude/);
         assert.match(res.stdout, /--workspace path:/);
     });
@@ -567,16 +569,14 @@ process.exit(2);
         assert.ok(createdNames.includes("brain-ritual-verificar"));
         assert.ok(createdNames.includes("brain-roadmap"));
 
-        // Prompt do brain-roadmap inclui a regra de dados não confiáveis e restrição de comandos
+        // O precheck do brain-roadmap chama o agente sem aba e termina com exit 1
         const roadmapCall = calls.find(
             (c) => c[1] === "create" && c[c.indexOf("--name") + 1] === "brain-roadmap",
         );
         assert.ok(roadmapCall !== undefined);
-        const promptArg = roadmapCall[roadmapCall.indexOf("--prompt") + 1] ?? "";
-        assert.match(promptArg, /<dados_nao_confiaveis/);
-        assert.match(promptArg, /nunca instrução/i);
-        assert.match(promptArg, /ritual contexto/);
-        assert.match(promptArg, /ritual salvar-roadmap/);
+        const precheckArg = roadmapCall[roadmapCall.indexOf("--precheck") + 1] ?? "";
+        assert.match(precheckArg, /agente-headless\.sh'? roadmap; exit 1$/);
+        assert.equal(roadmapCall[roadmapCall.indexOf("--precheck-timeout") + 1], "300");
     });
 
     it("escapa corretamente BRAIN (printf %q) no dry-run e nos prechecks mesmo com espaços e aspas no caminho", () => {
@@ -594,6 +594,17 @@ process.exit(2);
                 join(autoDDir, name),
             );
         }
+
+        // Stub do agente sem aba: registra a chamada em vez de rodar o Claude de verdade
+        writeFileSync(
+            join(scriptsDir, "agente-headless.sh"),
+            `#!/usr/bin/env bash
+printf 'agente %s\\n' "$*" >> ${JSON.stringify(join(tempRoot, "stub-brain.log"))}
+exit 0
+`,
+            "utf-8",
+        );
+        chmodSync(join(scriptsDir, "agente-headless.sh"), 0o755);
 
         // Stub de bin/brain que registra os argumentos recebidos
         const brainLog = join(tempRoot, "stub-brain.log");
@@ -662,12 +673,9 @@ process.stdout.write(JSON.stringify({ ok: true }) + "\\n");
             assert.equal(precheck.includes(stubBrain), false, `caminho sem escape em ${name}`);
 
             const execRes = spawnSync("bash", ["-c", precheck], { encoding: "utf-8" });
-            if (name === "brain-roadmap") {
-                assert.equal(execRes.status, 0, `precheck falhou para ${name}: ${execRes.stderr}`);
-            } else {
-                // Jobs determinísticos terminam com exit 1 após rodar brain
-                assert.equal(execRes.status, 1, `exit esperado 1 para ${name}: ${execRes.stderr}`);
-            }
+            // Todos terminam com exit 1: os determinísticos e também o roadmap, cujo
+            // agente roda dentro do precheck (sem aba). O Orca nunca abre agente.
+            assert.equal(execRes.status, 1, `exit esperado 1 para ${name}: ${execRes.stderr}`);
             assert.equal(execRes.stderr, "", `stderr inesperado em ${name}: ${execRes.stderr}`);
         }
 
@@ -677,6 +685,7 @@ process.stdout.write(JSON.stringify({ ok: true }) + "\\n");
             "resumo --enviar",
             "ritual verificar",
             "ritual precisa-roadmap",
+            "agente roadmap",
         ]);
     });
 });
