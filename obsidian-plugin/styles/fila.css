@@ -72,3 +72,30 @@
 .brain-fila-modal-botoes {
     justify-content: flex-end;
 }
+
+/* Ocultar / Restaurar: à direita da linha, discretos, para não competir com o Ship. */
+.brain-fila-acoes {
+    display: flex;
+    gap: var(--size-4-1);
+    margin-inline-start: auto;
+}
+
+.brain-fila-ship + .brain-fila-acoes {
+    margin-inline-start: 0;
+}
+
+.brain-fila-ocultar,
+.brain-fila-restaurar,
+.brain-fila-ver-ocultos {
+    font-size: var(--font-smaller);
+    color: var(--text-muted);
+}
+
+.brain-fila-ver-ocultos {
+    align-self: flex-start;
+    margin-top: var(--size-4-2);
+}
+
+.brain-fila-item.is-oculto {
+    opacity: 0.6;
+}

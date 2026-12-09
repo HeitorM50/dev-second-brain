@@ -12,6 +12,10 @@ export type ConfigPainel = {
     runsDir: string;
     /** Marca que o layout já foi montado uma vez sozinho (não fica nas configurações visíveis). */
     layoutMontado: boolean;
+    /** Itens da fila escondidos pelo Heitor ("dono/repo#12"). Só local: não mexe no GitHub. */
+    filaOcultos: string[];
+    /** Repositórios inteiros escondidos da fila ("dono/repo"), como projetos mortos. */
+    filaReposOcultos: string[];
 };
 
 export const CONFIG_PADRAO: ConfigPainel = {
@@ -20,9 +24,11 @@ export const CONFIG_PADRAO: ConfigPainel = {
     orcaBin: join(homedir(), ".local/bin/orca-ide"),
     runsDir: join(homedir(), ".local/share/orquestrate/runs"),
     layoutMontado: false,
+    filaOcultos: [],
+    filaReposOcultos: [],
 };
 
-const CAMPOS: Array<[Exclude<keyof ConfigPainel, "layoutMontado">, string, string]> = [
+const CAMPOS: Array<[Exclude<keyof ConfigPainel, "layoutMontado" | "filaOcultos" | "filaReposOcultos">, string, string]> = [
     ["brainBin", "Comando brain", "Caminho do CLI do segundo cérebro."],
     ["ghBin", "Comando gh", "Caminho do GitHub CLI."],
     ["orcaBin", "Comando do Orca", "Caminho do orca-ide (funciona fora dos terminais do Orca)."],

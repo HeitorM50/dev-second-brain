@@ -145,3 +145,41 @@ export function montarPromptShip(repositorio: string, numero: number, titulo: st
         "</dados_nao_confiaveis>",
     ].join("\n");
 }
+
+/** O que o Heitor escondeu da fila: itens soltos ("dono/repo#12") e repositórios inteiros ("dono/repo"). */
+export type Ocultos = {
+    itens: string[];
+    repos: string[];
+};
+
+/** Chave estável de um item: repositório em minúsculas + número. Issue e PR do mesmo repo não colidem no GitHub. */
+export function chaveItem(item: Pick<ItemFila, "repositorio" | "numero">): string {
+    return `${item.repositorio.trim().toLowerCase()}#${item.numero}`;
+}
+
+export function chaveRepo(repositorio: string): string {
+    return repositorio.trim().toLowerCase();
+}
+
+/**
+ * Separa os itens visíveis dos ocultos. Um item some se ele mesmo foi ocultado
+ * ou se o repositório inteiro foi. A ordem original é mantida nas duas listas.
+ */
+export function separarOcultos(itens: ItemFila[], ocultos: Ocultos): { visiveis: ItemFila[]; escondidos: ItemFila[] } {
+    const itensOcultos = new Set(ocultos.itens.map((c) => c.toLowerCase()));
+    const reposOcultos = new Set(ocultos.repos.map(chaveRepo));
+    const visiveis: ItemFila[] = [];
+    const escondidos: ItemFila[] = [];
+    for (const item of itens) {
+        const oculto = reposOcultos.has(chaveRepo(item.repositorio)) || itensOcultos.has(chaveItem(item));
+        (oculto ? escondidos : visiveis).push(item);
+    }
+    return { visiveis, escondidos };
+}
+
+/** Acrescenta ou tira uma chave da lista sem duplicar; devolve uma lista nova. */
+export function alternarChave(lista: string[], chave: string, ocultar: boolean): string[] {
+    const normalizada = chave.toLowerCase();
+    const sem = lista.filter((c) => c.toLowerCase() !== normalizada);
+    return ocultar ? [...sem, normalizada] : sem;
+}

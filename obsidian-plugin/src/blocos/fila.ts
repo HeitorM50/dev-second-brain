@@ -3,12 +3,17 @@ import { resolve } from "node:path";
 import type BrainPainel from "../main";
 import type { ResultadoCli } from "../cli";
 import {
+    alternarChave,
+    chaveItem,
+    chaveRepo,
+    separarOcultos,
     interpretarDetalheIssue,
     interpretarListaGh,
     contarAbas,
     montarPromptShip,
     ordenarPorAtualizacao,
     type ItemFila,
+    type Ocultos,
 } from "./fila-modelo";
 
 type Projeto = {
@@ -38,7 +43,25 @@ type AbaFila = "issues" | "prs" | "paraMim";
 type EstadoBlocoFila = {
     abaAtual: AbaFila;
     atualizando: boolean;
+    /** Mostra, no fim da lista, os itens ocultos com o botão Restaurar. */
+    verOcultos: boolean;
 };
+
+function ocultosAtuais(plugin: BrainPainel): Ocultos {
+    return { itens: plugin.config.filaOcultos ?? [], repos: plugin.config.filaReposOcultos ?? [] };
+}
+
+/** Grava a mudança na configuração do plugin (data.json) e redesenha a fila. Nada vai para o GitHub. */
+async function mudarOcultos(
+    plugin: BrainPainel,
+    mudanca: { item?: string; repo?: string; ocultar: boolean },
+    redesenhar: () => void,
+): Promise<void> {
+    if (mudanca.item) plugin.config.filaOcultos = alternarChave(plugin.config.filaOcultos ?? [], mudanca.item, mudanca.ocultar);
+    if (mudanca.repo) plugin.config.filaReposOcultos = alternarChave(plugin.config.filaReposOcultos ?? [], mudanca.repo, mudanca.ocultar);
+    await plugin.salvarConfig();
+    redesenhar();
+}
 
 const DURACAO_CACHE_MS = 10 * 60 * 1000;
 let cache: { salvoEm: number; dados: DadosFila } | undefined;
@@ -348,8 +371,9 @@ async function obterDados(plugin: BrainPainel, forcar = false): Promise<DadosFil
     return carregamento;
 }
 
-function nomeAba(aba: AbaFila, dados: DadosFila): string {
-    const contagens = contarAbas(dados.issues, dados.prs, dados.paraMim);
+function nomeAba(aba: AbaFila, dados: DadosFila, ocultos: Ocultos): string {
+    const visiveis = (itens: ItemFila[]) => separarOcultos(itens, ocultos).visiveis;
+    const contagens = contarAbas(visiveis(dados.issues), visiveis(dados.prs), visiveis(dados.paraMim));
     if (aba === "issues") return `Issues · ${contagens.issues}`;
     if (aba === "prs") return `PRs · ${contagens.prs}`;
     return `Para mim · ${contagens.paraMim}`;
@@ -361,8 +385,11 @@ function criarLinha(
     item: ItemFila,
     dados: DadosFila,
     aba: AbaFila,
+    redesenhar: () => void,
+    oculto = false,
 ): void {
     const linha = lista.createDiv({ cls: "brain-fila-item" });
+    if (oculto) linha.addClass("is-oculto");
     linha.createDiv({ cls: "brain-fila-item__repo", text: `${item.repositorio} · #${item.numero}` });
     const detalhe = linha.createDiv({ cls: "brain-fila-item__detalhe" });
     if (item.url) {
@@ -392,6 +419,28 @@ function criarLinha(
             if (shipsEmAndamento.has(chaveShip)) registrarBotaoShip(chaveShip, botaoShip);
         }
     }
+
+    // Ocultar é só no painel: some daqui, mas a issue/PR continua igual no GitHub.
+    const acoes = detalhe.createDiv({ cls: "brain-fila-acoes" });
+    if (oculto) {
+        const repoInteiro = ocultosAtuais(plugin).repos.some((r) => chaveRepo(r) === chaveRepo(item.repositorio));
+        acoes.createEl("button", { cls: "brain-fila-restaurar", text: repoInteiro ? "Restaurar repo" : "Restaurar" })
+            .addEventListener("click", () => void mudarOcultos(
+                plugin,
+                repoInteiro ? { repo: item.repositorio, ocultar: false } : { item: chaveItem(item), ocultar: false },
+                redesenhar,
+            ));
+        return;
+    }
+    const ocultar = acoes.createEl("button", { cls: "brain-fila-ocultar", text: "Ocultar" });
+    ocultar.title = "Esconde só este item do painel (não mexe no GitHub).";
+    ocultar.addEventListener("click", () => void mudarOcultos(plugin, { item: chaveItem(item), ocultar: true }, redesenhar));
+    const ocultarRepo = acoes.createEl("button", { cls: "brain-fila-ocultar", text: "Ocultar repo" });
+    ocultarRepo.title = `Esconde tudo de ${item.repositorio} (projeto morto, repo que não é seu).`;
+    ocultarRepo.addEventListener("click", () => {
+        void mudarOcultos(plugin, { repo: item.repositorio, ocultar: true }, redesenhar);
+        new Notice(`${item.repositorio} oculto da fila. Para desfazer: "ocultos · mostrar", no fim da lista.`);
+    });
 }
 
 function desenharFila(
@@ -405,9 +454,9 @@ function desenharFila(
     const cabecalho = raiz.createDiv({ cls: "brain-fila-cabecalho" });
     const abas = cabecalho.createDiv({ cls: "brain-fila-abas" });
     const botoes: Array<{ aba: AbaFila; texto: string }> = [
-        { aba: "issues", texto: nomeAba("issues", dados) },
-        { aba: "prs", texto: nomeAba("prs", dados) },
-        { aba: "paraMim", texto: nomeAba("paraMim", dados) },
+        { aba: "issues", texto: nomeAba("issues", dados, ocultosAtuais(plugin)) },
+        { aba: "prs", texto: nomeAba("prs", dados, ocultosAtuais(plugin)) },
+        { aba: "paraMim", texto: nomeAba("paraMim", dados, ocultosAtuais(plugin)) },
     ];
     for (const { aba, texto } of botoes) {
         const botao = abas.createEl("button", { cls: "brain-fila-aba", text: texto });
@@ -457,12 +506,26 @@ function desenharFila(
         : estado.abaAtual === "prs"
             ? dados.prs
             : dados.paraMim;
+    const redesenhar = () => desenharFila(plugin, raiz, dados, estado);
+    const { visiveis, escondidos } = separarOcultos(itens, ocultosAtuais(plugin));
     const lista = raiz.createDiv({ cls: "brain-fila-lista" });
-    if (itens.length === 0) {
-        lista.createEl("p", { cls: "brain-fila-vazia", text: "Nenhum item aberto." });
-        return;
+    if (visiveis.length === 0) lista.createEl("p", { cls: "brain-fila-vazia", text: "Nenhum item aberto." });
+    for (const item of visiveis) criarLinha(plugin, lista, item, dados, estado.abaAtual, redesenhar);
+
+    if (escondidos.length > 0) {
+        const alternar = raiz.createEl("button", {
+            cls: "brain-fila-ver-ocultos",
+            text: estado.verOcultos ? `${escondidos.length} ocultos · esconder` : `${escondidos.length} ocultos · mostrar`,
+        });
+        alternar.addEventListener("click", () => {
+            estado.verOcultos = !estado.verOcultos;
+            redesenhar();
+        });
+        if (estado.verOcultos) {
+            const listaOcultos = raiz.createDiv({ cls: "brain-fila-lista brain-fila-lista--ocultos" });
+            for (const item of escondidos) criarLinha(plugin, listaOcultos, item, dados, estado.abaAtual, redesenhar, true);
+        }
     }
-    for (const item of itens) criarLinha(plugin, lista, item, dados, estado.abaAtual);
 }
 
 function registrarBotaoShip(chave: string, botao: HTMLButtonElement): void {
@@ -548,7 +611,7 @@ async function criarWorktreeShip(plugin: BrainPainel, item: ItemFila, repoId: st
 export function registrarFila(plugin: BrainPainel): void {
     plugin.registerMarkdownCodeBlockProcessor("brain-fila", async (_source, el) => {
         const raiz = el.createDiv({ cls: "brain-fila" });
-        const estado: EstadoBlocoFila = { abaAtual: "issues", atualizando: false };
+        const estado: EstadoBlocoFila = { abaAtual: "issues", atualizando: false, verOcultos: false };
         raiz.createEl("p", { cls: "brain-fila-carregando", text: "Carregando fila do GitHub…" });
         try {
             const dados = await obterDados(plugin);
