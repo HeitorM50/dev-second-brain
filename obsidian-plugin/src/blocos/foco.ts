@@ -3,7 +3,7 @@
 // (`brain foco --json`, com cache de 15 min); o plano em si é escrito na agenda.
 import { MarkdownRenderChild, setIcon } from "obsidian";
 import type BrainPainel from "../main";
-import { horario, resumoRoadmap, rotuloDia, dataCurta, type EventoFoco, type Foco } from "./foco-modelo";
+import { avisoCache, horario, resumoRoadmap, rotuloDia, dataCurta, type EventoFoco, type Foco } from "./foco-modelo";
 
 // Último foco recebido, para o card aparecer na hora ao reabrir a nota.
 let ultimoFoco: Foco | null = null;
@@ -55,7 +55,7 @@ function desenhar(raiz: HTMLElement, foco: Foco, atualizar: () => void): void {
     botao.addEventListener("click", atualizar);
 
     if (foco.erro !== null) {
-        raiz.createDiv({ cls: "brain-foco-aviso", text: `Agenda do cache (${foco.atualizadoEm.slice(11, 16)}): ${foco.erro}` });
+        raiz.createDiv({ cls: "brain-foco-aviso", text: avisoCache(foco.atualizadoEm, foco.erro) });
     }
 
     // Hoje: sempre aberto, com checklist e links.

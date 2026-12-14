@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { resumoRoadmap, rotuloDia, type RoadmapAberto } from "./foco-modelo";
+import { avisoCache, resumoRoadmap, rotuloDia, type RoadmapAberto } from "./foco-modelo";
 
 const roadmap: RoadmapAberto = {
     slug: "heitor-docs",
@@ -28,4 +28,8 @@ test("rotuloDia: hoje, amanhã e outro dia", () => {
 
 test("rotuloDia: virada de ano ainda é amanhã", () => {
     assert.equal(rotuloDia("2027-01-01", "2026-12-31"), "amanhã");
+});
+
+test("avisoCache mostra a data e a hora da agenda guardada", () => {
+    assert.equal(avisoCache("2026-12-17T10:05:00-03:00", "sem rede"), "Agenda guardada de qui 17/12 10:05 (sem rede)");
 });

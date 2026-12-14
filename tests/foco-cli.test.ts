@@ -88,7 +88,7 @@ describe("CLI brain foco", () => {
         configurar({
             descricoes: { m1: "☐ meta item", a1: "☐ fazer A\n🔗 https://a.dev", b1: "☐ fazer B" },
         });
-        env = { ...process.env, BRAIN_HOME: vault, BRAIN_ORCA_BIN: orca.bin, BRAIN_AGORA: "2026-12-17T10:00:00-03:00" };
+        env = { ...process.env, TZ: "America/Sao_Paulo", BRAIN_HOME: vault, BRAIN_ORCA_BIN: orca.bin, BRAIN_AGORA: "2026-12-17T10:00:00-03:00" };
         assert.equal(brain(["init"]).status, 0);
     });
 
@@ -171,6 +171,46 @@ describe("CLI brain foco", () => {
         const doCache = foco(["--atualizar"]);
         assert.notEqual(doCache.erro, null);
         assert.deepEqual(doCache.hoje.eventos.map((e) => e.titulo), ["Bloco A", "Bloco B"]);
+    });
+
+    function projetoComRoadmap(slug: string, reuniao: string | null): void {
+        const repo = join(raiz, "repos", slug);
+        mkdirSync(repo, { recursive: true });
+        assert.equal(brain(["projetos", "add", slug, "--nome", slug, "--repo", repo]).status, 0);
+        if (reuniao !== null) {
+            const md = join(vault, "projetos", slug, "projeto.md");
+            writeFileSync(md, readFileSync(md, "utf-8").replace(/^status:/m, `reuniao: ${reuniao}\nstatus:`), "utf-8");
+        }
+        mkdirSync(join(vault, "projetos", slug, "roadmaps"), { recursive: true });
+        writeFileSync(join(vault, "projetos", slug, "roadmaps", "semana-2026-12-14.md"), "- [ ] t\n", "utf-8");
+    }
+
+    it("no dia da reunião, a próxima reunião é hoje; sem reuniao, null", () => {
+        projetoComRoadmap("ic", "terça");
+        projetoComRoadmap("livre", null);
+        env = { ...env, BRAIN_AGORA: "2026-12-22T10:00:00-03:00" };
+        const porSlug = Object.fromEntries(foco().aberto.roadmaps.map((r) => [r.slug, r.proximaReuniao]));
+        assert.deepEqual(porSlug, { ic: "2026-12-22", livre: null });
+    });
+
+    it("Orca fora do ar no dia seguinte: não mostra o checklist de ontem como hoje", () => {
+        foco();
+        configurar({ listExit: 1 });
+        env = { ...env, BRAIN_AGORA: "2026-12-18T10:00:00-03:00" };
+        const f = foco();
+        assert.notEqual(f.erro, null);
+        assert.equal(f.hoje.data, "2026-12-18");
+        assert.deepEqual(f.hoje.eventos.map((e) => e.titulo), ["Amanhã"]);
+        assert.ok(f.semana.dias.every((d) => d.data > "2026-12-18"));
+    });
+
+    it("Orca fora do ar: roadmaps e pendências continuam vindo dos arquivos", () => {
+        configurar({ listExit: 1 });
+        projetoComRoadmap("ic", "terça");
+        brain(["pendencias", "adicionar", "--categoria", "Pessoal", "--texto", "vence logo", "--prazo", "2026-12-18"]);
+        const f = foco();
+        assert.deepEqual(f.aberto.roadmaps.map((r) => r.slug), ["ic"]);
+        assert.deepEqual(f.aberto.pendencias.map((p) => p.texto), ["vence logo"]);
     });
 
     it("falha no get de um evento não derruba os outros", () => {

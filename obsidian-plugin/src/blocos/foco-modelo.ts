@@ -67,3 +67,8 @@ export function horario(ev: EventoFoco): string {
     if (ev.inicio === null) return "dia inteiro";
     return ev.fim === null ? ev.inicio : `${ev.inicio}–${ev.fim}`;
 }
+
+/** "Agenda guardada de qui 17/12 10:05 (motivo)": deixa claro de quando é o que aparece. */
+export function avisoCache(atualizadoEm: string, erro: string): string {
+    return `Agenda guardada de ${dataCurta(atualizadoEm.slice(0, 10))} ${atualizadoEm.slice(11, 16)} (${erro})`;
+}

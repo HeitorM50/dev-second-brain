@@ -162,6 +162,23 @@ function focoVazio(hoje: string, agora: Date, erro: string | null): Foco {
     };
 }
 
+/**
+ * Agenda vinda do cache quando o Orca falha. Se o cache é de outro dia, o "hoje" dele
+ * não serve: os eventos de hoje saem da lista de dias que o cache já tinha (sem
+ * checklist, porque a descrição só é buscada para o dia de hoje) e a semana perde os
+ * dias que já passaram.
+ */
+function agendaDoCache(cache: Foco | null, hoje: string, agora: Date): Foco {
+    if (cache === null) return focoVazio(hoje, agora, null);
+    if (cache.hoje.data === hoje) return cache;
+    const doDia = cache.semana.dias.find((d) => d.data === hoje)?.eventos ?? [];
+    return {
+        ...cache,
+        hoje: { data: hoje, eventos: doDia },
+        semana: { meta: cache.semana.meta, dias: cache.semana.dias.filter((d) => d.data > hoje) },
+    };
+}
+
 /** Descrição de um evento via `orca calendar get`. Falha vira descrição vazia. */
 function buscarDescricao(ref: string): string {
     try {
@@ -212,7 +229,10 @@ function roadmapsAbertos(agora: Date): RoadmapAberto[] {
         let proximaReuniao: string | null = null;
         if (p.reuniao !== undefined) {
             try {
-                proximaReuniao = calcularCiclo(p.reuniao, agora).proximaReuniaoYmd;
+                // No dia da reunião o ciclo já virou (próxima = +7 dias), mas para o
+                // Heitor a reunião que importa é a de hoje.
+                const ciclo = calcularCiclo(p.reuniao, agora);
+                proximaReuniao = ciclo.diasDesdeReuniao === 0 ? ciclo.ultimaReuniaoYmd : ciclo.proximaReuniaoYmd;
             } catch {
                 proximaReuniao = null;
             }
@@ -251,9 +271,11 @@ export function montarFoco(opts: { agora?: Date; forcar?: boolean } = {}): Foco 
 
     // Janela para trás de 7 dias: a Meta da semana fica só no primeiro dia.
     const resultado = fetchCalendarEvents({ de: somarDias(hoje, -7), ate: somarDias(hoje, 8) });
+    // Roadmaps e pendências são arquivos locais: sempre lidos na hora, com ou sem Orca.
+    const aberto = { roadmaps: roadmapsAbertos(agora), pendencias: pendenciasProximas(hoje, agora) };
+
     if (!resultado.ok) {
-        const base = cache !== null ? cache.foco : focoVazio(hoje, agora, null);
-        return { ...base, erro: resultado.reason };
+        return { ...agendaDoCache(cache?.foco ?? null, hoje, agora), aberto, erro: resultado.reason };
     }
 
     const eventos = resultado.events.map(paraEventoFoco).filter((e): e is EventoFoco => e !== null);
@@ -274,7 +296,7 @@ export function montarFoco(opts: { agora?: Date; forcar?: boolean } = {}): Foco 
                 eventos: eventos.filter((e) => e.data === data && !ehMeta(e.titulo)).sort(porHorario),
             })),
         },
-        aberto: { roadmaps: roadmapsAbertos(agora), pendencias: pendenciasProximas(hoje, agora) },
+        aberto,
     };
     gravarCache({ geradoEm: agora.getTime(), foco });
     return foco;
