@@ -12,9 +12,11 @@ criar_automacao \
     "$BRAIN caixa sincronizar >/dev/null 2>&1; $BRAIN caixa tem-novidade && $(shell_cmd "$REPO_DIR/scripts/caixa-headless.sh"); exit 1" \
     "-"
 
+# De hora em hora (7h–23h), não só às 7h05: com o notebook desligado nesse
+# horário o Orca marca "missed" e a seção Hoje ficava dias parada.
 criar_automacao \
     "brain-hoje" \
-    "5 7 * * *" \
+    "5 7-23 * * *" \
     "$BRAIN hoje; exit 1" \
     "-"
 

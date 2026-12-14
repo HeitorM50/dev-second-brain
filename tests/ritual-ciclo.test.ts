@@ -517,6 +517,16 @@ describe("scripts/automations.sh", () => {
         assert.match(res.stdout, /--workspace path:/);
     });
 
+    it("brain-hoje roda de hora em hora (7h–23h), para não ficar parada se o notebook perder as 7h", () => {
+        const res = spawnSync("bash", [AUTOMATIONS_SH, "--dry-run"], {
+            cwd: REPO_ROOT,
+            env: { ...process.env, ORCA_BIN: "echo" },
+            encoding: "utf-8",
+        });
+        assert.equal(res.status, 0, res.stderr);
+        assert.match(res.stdout, /--name brain-hoje --trigger 5\\ 7-23\\ \\\*\\ \\\*\\ \\\* /);
+    });
+
     it("é idempotente e pula automações que já existem em `orca automations list --json`", () => {
         const logFile = join(tempRoot, "orca-auto.log");
         const fakeOrca = join(tempRoot, "fake-orca-auto.mjs");
