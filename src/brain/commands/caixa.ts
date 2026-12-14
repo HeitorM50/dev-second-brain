@@ -6,6 +6,7 @@ import {
     temNovidade,
     type AplicarItemInput,
 } from "../../vault/caixa.js";
+import { sincronizarInbox } from "../../vault/inbox.js";
 import { listProjects } from "../../vault/projects.js";
 
 export const description = "Gerencia a caixa de entrada do celular (novidades, pendentes e aplicação).";
@@ -14,6 +15,7 @@ function printUsage(stream: NodeJS.WriteStream): void {
     stream.write(
         [
             "Uso:",
+            "  brain caixa sincronizar   (git pull do brain-inbox; sempre sai 0)",
             "  brain caixa tem-novidade",
             "  brain caixa pendentes [--json]",
             "  brain caixa aplicar < itens.json",
@@ -105,6 +107,24 @@ function parseAplicarPayload(raw: string): AplicarItemInput[] {
     }
 
     return items;
+}
+
+// Sempre devolve 0: sem rede, a caixa segue com o que já estava baixado (e com a
+// caixa.md da Siri). A falha fica registrada na seção Saúde.
+function runSincronizar(args: string[]): number {
+    if (args.includes("--help") || args.includes("-h")) {
+        printUsage(process.stdout);
+        return 0;
+    }
+    const res = sincronizarInbox();
+    if (res.status === "desligada") {
+        process.stdout.write('brain-inbox desligado (sem "inbox" em .brain/config.json).\n');
+    } else if (res.status === "ok") {
+        process.stdout.write(`brain-inbox sincronizado: ${res.detalhe}.\n`);
+    } else {
+        process.stderr.write(`brain-inbox não sincronizou: ${res.detalhe}\n`);
+    }
+    return 0;
 }
 
 function runTemNovidade(args: string[]): number {
@@ -215,6 +235,9 @@ export async function run(args: string[]): Promise<number> {
         return 0;
     }
 
+    if (sub === "sincronizar") {
+        return runSincronizar(rest);
+    }
     if (sub === "tem-novidade") {
         return runTemNovidade(rest);
     }

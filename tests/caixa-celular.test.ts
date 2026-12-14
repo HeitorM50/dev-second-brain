@@ -546,7 +546,7 @@ describe("CLI brain caixa (com BRAIN_ORCA_BIN falso)", () => {
             ]),
         });
         assert.equal(res.status, 0);
-        assert.match(res.stderr, /id-inventado-1234.*caixa\.md/i);
+        assert.match(res.stderr, /id-inventado-1234.*caixa/i);
 
         // Nada foi gravado em pendencias.md, caixa.json, eventos.json nem enviado ao Calendar
         assert.equal(readFileSync(pendPath, "utf-8"), pendAntes);
@@ -814,5 +814,103 @@ describe("CLI brain hoje (com e sem Orca)", () => {
         assert.match(block, new RegExp(`### Agenda — hoje \\(${diaHoje}/${mesHoje}\\)`));
         assert.match(block, /- 23:00–23:45 · Deploy noturno UTC/);
         assert.doesNotMatch(block, /### Agenda — amanhã/);
+    });
+});
+
+describe("CLI brain caixa com o brain-inbox (repo git remoto)", () => {
+    let tempRoot: string;
+    let vaultDir: string;
+    let remoto: string;
+    let clone: string;
+    let env: NodeJS.ProcessEnv;
+
+    // Identidade fixa só para os commits do teste (não depende do git do usuário).
+    const git = (cwd: string, ...args: string[]): string =>
+        execFileSync("git", ["-c", "user.name=teste", "-c", "user.email=teste@exemplo.com", ...args], {
+            cwd,
+            encoding: "utf-8",
+            stdio: ["ignore", "pipe", "pipe"],
+        });
+
+    // Simula o Duet: cria um arquivo novo no "GitHub" e commita.
+    function duetAnota(nome: string, conteudo: string): void {
+        mkdirSync(join(remoto, "duet"), { recursive: true });
+        writeFileSync(join(remoto, "duet", nome), conteudo, "utf-8");
+        git(remoto, "add", ".");
+        git(remoto, "commit", "-q", "-m", `inbox: ${nome}`);
+    }
+
+    function pendentes(): Array<{ id: string; texto: string; quando: string | null; origem?: string; projeto?: string; prazo?: string }> {
+        const res = runBrain(["caixa", "pendentes", "--json"], { env });
+        assert.equal(res.status, 0, res.stderr);
+        return (JSON.parse(res.stdout) as { pendentes: ReturnType<typeof pendentes> }).pendentes;
+    }
+
+    beforeEach(() => {
+        tempRoot = mkdtempSync(join(tmpdir(), "brain-inbox-"));
+        vaultDir = join(tempRoot, "vault");
+        remoto = join(tempRoot, "remoto");
+        clone = join(tempRoot, "clone");
+        const fakeOrca = createFakeOrca(tempRoot);
+        env = { ...process.env, BRAIN_HOME: vaultDir, BRAIN_ORCA_BIN: fakeOrca.binPath };
+        assert.equal(runBrain(["init"], { env }).status, 0);
+
+        mkdirSync(remoto, { recursive: true });
+        git(remoto, "init", "-q", "-b", "main");
+        duetAnota("2026-12-14-1530-chatbots.md", "---\nprojeto: dev-second-brain\nprazo: 2026-12-20\n---\nConfigurar chatbots para venda\n");
+        git(tempRoot, "clone", "-q", remoto, clone);
+    });
+
+    afterEach(() => {
+        rmSync(tempRoot, { recursive: true, force: true });
+    });
+
+    it("desligado sem config: sincronizar sai 0 e a caixa ignora o clone", () => {
+        const res = runBrain(["caixa", "sincronizar"], { env });
+        assert.equal(res.status, 0);
+        assert.match(res.stdout, /desligado/);
+        assert.equal(runBrain(["caixa", "tem-novidade"], { env }).status, 1);
+    });
+
+    it("lê o arquivo do Duet, aplica uma vez só e puxa as ideias novas", () => {
+        writeFileSync(join(vaultDir, ".brain", "config.json"), JSON.stringify({ inbox: clone }), "utf-8");
+
+        // O clone já tem a primeira ideia: o nome do arquivo vira o "quando".
+        assert.equal(runBrain(["caixa", "tem-novidade"], { env }).status, 0);
+        const [item] = pendentes();
+        assert.ok(item !== undefined);
+        assert.equal(item.texto, "Configurar chatbots para venda");
+        assert.equal(item.quando, "2026-12-14 15:30");
+        assert.equal(item.origem, "duet");
+        assert.equal(item.projeto, "dev-second-brain");
+        assert.equal(item.prazo, "2026-12-20");
+
+        const aplicar = runBrain(["caixa", "aplicar"], {
+            env,
+            input: JSON.stringify([{ id: item.id, projeto: null, titulo: "Configurar chatbots para venda" }]),
+        });
+        assert.equal(aplicar.status, 0, aplicar.stderr);
+        assert.match(readFileSync(join(vaultDir, "pendencias.md"), "utf-8"), /Configurar chatbots para venda/);
+        // Processado: não volta, mesmo com o arquivo ainda no repo (o motor nunca apaga lá).
+        assert.equal(runBrain(["caixa", "tem-novidade"], { env }).status, 1);
+
+        // Ideia nova no "GitHub" só aparece depois do sincronizar (git pull).
+        duetAnota("2026-12-14-1600-artigo.md", "Escrever sobre o brain-inbox\n");
+        assert.equal(runBrain(["caixa", "tem-novidade"], { env }).status, 1);
+        const sync = runBrain(["caixa", "sincronizar"], { env });
+        assert.equal(sync.status, 0, sync.stderr);
+        assert.match(sync.stdout, /sincronizado/);
+        const novos = pendentes();
+        assert.equal(novos.length, 1);
+        assert.equal(novos[0]?.texto, "Escrever sobre o brain-inbox");
+    });
+
+    it("pasta configurada que não é clone: sincronizar avisa e ainda sai 0", () => {
+        const naoClone = join(tempRoot, "vazio");
+        mkdirSync(naoClone);
+        writeFileSync(join(vaultDir, ".brain", "config.json"), JSON.stringify({ inbox: naoClone }), "utf-8");
+        const res = runBrain(["caixa", "sincronizar"], { env });
+        assert.equal(res.status, 0);
+        assert.match(res.stderr, /não é um clone git/);
     });
 });

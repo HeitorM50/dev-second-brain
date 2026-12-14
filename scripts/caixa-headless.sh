@@ -41,6 +41,7 @@ Para cada item de \"pendentes\", produza um objeto com:
 - \"titulo\": título curto, claro e acionável, sem repetir data ou hora;
 - \"data\" (opcional, AAAA-MM-DD): só se o texto trouxer prazo ou data; interprete \"hoje\", \"amanhã\", \"sexta\", \"dia 10\" em relação ao campo \"quando\" do item (ou a hoje, se for null);
 - \"hora\" (opcional, HH:MM em 24h): só se o texto indicar horário.
+Se o item já trouxer \"projeto\" ou \"prazo\" (anotados por quem registrou a ideia), use-os como estão, desde que o projeto exista na lista; senão, decida pelo texto.
 
 Responda APENAS com o array JSON, sem texto antes ou depois e sem bloco de código."
 

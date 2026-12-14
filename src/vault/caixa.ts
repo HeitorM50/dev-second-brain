@@ -5,6 +5,7 @@ import { delimiter, dirname, join } from "node:path";
 import { recordHealth } from "../health.js";
 import { commitVault } from "./git.js";
 import { withLockSync } from "./lock.js";
+import { lerArquivosInbox } from "./inbox.js";
 import { brainHome, internalDir } from "./paths.js";
 import {
     PENDENCIAS_LOCK_NAME,
@@ -34,6 +35,11 @@ export type CaixaItem = {
     id: string;
     texto: string;
     quando: string | null;
+    /** Só em itens do brain-inbox: a pasta da fonte (ex.: "duet"). */
+    origem?: string;
+    /** Dicas opcionais que a fonte anotou no frontmatter. */
+    projeto?: string;
+    prazo?: string;
 };
 
 export type CaixaProcessadaEntry = {
@@ -300,18 +306,39 @@ function writeEventos(eventos: Record<string, string>): void {
     writeAtomic(eventosStatePath(), `${JSON.stringify(eventos, null, 2)}\n`);
 }
 
-/** Lista entradas de `caixa.md` que ainda não foram processadas. */
-export function listarPendentes(): CaixaItem[] {
+/**
+ * Todos os itens da caixa: as linhas de `caixa.md` (Siri, via Dropbox) mais os
+ * arquivos do brain-inbox (Duet, via GitHub). O id usa a mesma conta nos dois
+ * (texto + quando), então o registro de processados em caixa.json vale para ambos.
+ */
+export function itensDaCaixa(): CaixaItem[] {
     const file = caixaPath();
-    if (!existsSync(file)) {
-        return [];
+    const daCaixa = existsSync(file) ? parseCaixaMarkdown(readFileSync(file, "utf-8")) : [];
+    const vistos = new Set(daCaixa.map((item) => item.id));
+
+    const doInbox: CaixaItem[] = [];
+    for (const arq of lerArquivosInbox()) {
+        const id = computeCaixaId(arq.texto, arq.quando);
+        if (vistos.has(id)) {
+            continue;
+        }
+        vistos.add(id);
+        doInbox.push({
+            id,
+            texto: arq.texto,
+            quando: arq.quando,
+            origem: arq.origem,
+            ...(arq.projeto !== undefined ? { projeto: arq.projeto } : {}),
+            ...(arq.prazo !== undefined ? { prazo: arq.prazo } : {}),
+        });
     }
+    return [...daCaixa, ...doInbox];
+}
 
-    const content = readFileSync(file, "utf-8");
-    const allItems = parseCaixaMarkdown(content);
+/** Lista itens da caixa (caixa.md + brain-inbox) que ainda não foram processados. */
+export function listarPendentes(): CaixaItem[] {
     const processadas = readProcessadas();
-
-    return allItems.filter((item) => processadas[item.id] === undefined);
+    return itensDaCaixa().filter((item) => processadas[item.id] === undefined);
 }
 
 /** Devolve `true` se há pelo menos uma linha não processada em `caixa.md`. */
@@ -495,10 +522,8 @@ function aplicarClassificacoesSemTrava(inputs: AplicarItemInput[]): AplicarResul
 
     // Índice de itens atuais da caixa para preservar texto/quando originais em caixa.json
     const currentById = new Map<string, CaixaItem>();
-    if (existsSync(caixaPath())) {
-        for (const entry of parseCaixaMarkdown(readFileSync(caixaPath(), "utf-8"))) {
-            currentById.set(entry.id, entry);
-        }
+    for (const entry of itensDaCaixa()) {
+        currentById.set(entry.id, entry);
     }
 
     const pPath = pendenciasPath();
@@ -519,7 +544,7 @@ function aplicarClassificacoesSemTrava(inputs: AplicarItemInput[]): AplicarResul
 
         const orig = currentById.get(id);
         if (orig === undefined) {
-            const aviso = `ID "${id}" não encontrado em caixa.md; item "${titulo}" ignorado.`;
+            const aviso = `ID "${id}" não encontrado na caixa; item "${titulo}" ignorado.`;
             avisos.push(aviso);
             itensResultado.push({
                 id,
