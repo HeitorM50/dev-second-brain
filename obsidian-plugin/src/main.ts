@@ -11,6 +11,7 @@ import { registrarLayout } from "./views/layout";
 import { registrarFila } from "./blocos/fila";
 import { registrarAreas } from "./blocos/areas";
 import { registrarChat } from "./blocos/chat";
+import { registrarFoco } from "./blocos/foco";
 
 export default class BrainPainel extends Plugin {
     config: ConfigPainel = { ...CONFIG_PADRAO };
@@ -25,6 +26,7 @@ export default class BrainPainel extends Plugin {
         registrarFila(this);
         registrarAreas(this);
         registrarChat(this);
+        registrarFoco(this);
     }
 
     async salvarConfig(): Promise<void> {

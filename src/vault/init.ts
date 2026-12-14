@@ -14,6 +14,10 @@ const INITIAL_FILES: Record<string, string> = {
         "",
         "> Painel do centro de trabalho. Seções automáticas serão geradas pelo motor `brain`.",
         "",
+        // Card do plugin brain-painel (só desktop): hoje, semana e o que está em aberto.
+        "```brain-foco",
+        "```",
+        "",
     ].join("\n"),
     "caixa.md": "# Caixa de entrada\n\n",
     "pendencias.md": "# Pendências\n\n",

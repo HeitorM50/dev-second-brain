@@ -1,0 +1,110 @@
+.brain-foco {
+    padding: var(--size-4-3);
+    border: 1px solid var(--color-accent);
+    border-radius: var(--radius-m);
+    background: var(--background-secondary);
+    margin-bottom: var(--size-4-4);
+}
+
+.brain-foco.is-carregando .brain-foco-atualizar {
+    opacity: 0.5;
+}
+
+.brain-foco-cabecalho {
+    display: flex;
+    align-items: center;
+    gap: var(--size-4-2);
+}
+
+.brain-foco-cabecalho h3 {
+    margin: 0;
+    flex: 1;
+}
+
+.brain-foco-icone {
+    color: var(--color-accent);
+    display: inline-flex;
+}
+
+.brain-foco-aviso {
+    font-size: var(--font-ui-smaller);
+    color: var(--text-muted);
+    margin-top: var(--size-4-1);
+}
+
+.brain-foco-secao {
+    margin-top: var(--size-4-3);
+}
+
+.brain-foco-secao > summary {
+    cursor: pointer;
+    font-weight: var(--font-semibold);
+}
+
+.brain-foco-corpo {
+    padding-left: var(--size-4-2);
+}
+
+.brain-foco-evento {
+    margin-top: var(--size-4-2);
+}
+
+.brain-foco-evento-linha {
+    display: flex;
+    gap: var(--size-4-2);
+    flex-wrap: wrap;
+}
+
+.brain-foco-hora {
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+    min-width: 7.5em;
+}
+
+.brain-foco-titulo {
+    font-weight: var(--font-medium);
+}
+
+.brain-foco-checklist {
+    list-style: none;
+    margin: var(--size-4-1) 0 0;
+    padding-left: var(--size-4-4);
+}
+
+.brain-foco-checklist li.is-feito {
+    color: var(--text-faint);
+    text-decoration: line-through;
+}
+
+.brain-foco-marca {
+    margin-right: var(--size-4-1);
+}
+
+.brain-foco-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--size-4-2);
+    padding-left: var(--size-4-4);
+    font-size: var(--font-ui-smaller);
+}
+
+.brain-foco-dia,
+.brain-foco-roadmap {
+    margin-top: var(--size-4-2);
+}
+
+.brain-foco-dia-rotulo {
+    font-size: var(--font-ui-small);
+    color: var(--text-muted);
+    text-transform: capitalize;
+}
+
+.brain-foco-alerta {
+    margin-top: var(--size-4-2);
+    color: var(--color-orange);
+    font-weight: var(--font-medium);
+}
+
+.brain-foco-vazio {
+    color: var(--text-muted);
+}
