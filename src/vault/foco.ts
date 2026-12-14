@@ -3,6 +3,16 @@
 // desenha é o plugin do Obsidian. O plano de estudo é escrito na agenda (pelo
 // Claude); aqui nada é planejado, só mostrado.
 
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fetchCalendarEvents, formatLocalIsoTimestamp, toLocalCalendarParts, type CalendarEvent } from "./agenda.js";
+import { orcaBin } from "./caixa.js";
+import { internalDir, projectDir } from "./paths.js";
+import { formatLocalIsoDate, listarPendencias } from "./pendencias.js";
+import { listProjects } from "./projects.js";
+import { calcularCiclo } from "./ritual.js";
+
 export type ItemChecklist = { texto: string; feito: boolean };
 
 export type EventoFoco = {
@@ -103,4 +113,169 @@ export function lerRoadmapAberto(markdown: string): { feitas: number; total: num
         else feitas++;
     }
     return { feitas, total, faltam };
+}
+
+// ---------------------------------------------------------------------------
+// Montagem com I/O: agenda (Orca), roadmaps e pendências, com cache em .brain/.
+// ---------------------------------------------------------------------------
+
+const CACHE_VALIDADE_MS = 15 * 60 * 1000;
+const GET_TIMEOUT_MS = 20_000;
+
+type FocoCache = { geradoEm: number; foco: Foco };
+
+function focoCachePath(): string {
+    return join(internalDir(), "foco.json");
+}
+
+function lerCache(): FocoCache | null {
+    try {
+        const parsed = JSON.parse(readFileSync(focoCachePath(), "utf-8")) as FocoCache;
+        return typeof parsed.geradoEm === "number" && parsed.foco !== undefined ? parsed : null;
+    } catch {
+        return null;
+    }
+}
+
+function gravarCache(cache: FocoCache): void {
+    const destino = focoCachePath();
+    mkdirSync(dirname(destino), { recursive: true });
+    const tmp = `${destino}.${process.pid}.tmp`;
+    writeFileSync(tmp, `${JSON.stringify(cache, null, 2)}\n`, "utf-8");
+    renameSync(tmp, destino);
+}
+
+/** Soma dias a uma data `AAAA-MM-DD` (meio-dia local, para não tropeçar em fuso). */
+function somarDias(data: string, dias: number): string {
+    const d = new Date(`${data}T12:00:00`);
+    d.setDate(d.getDate() + dias);
+    return formatLocalIsoDate(d);
+}
+
+function focoVazio(hoje: string, agora: Date, erro: string | null): Foco {
+    return {
+        atualizadoEm: formatLocalIsoTimestamp(agora),
+        erro,
+        hoje: { data: hoje, eventos: [] },
+        semana: { meta: null, dias: [] },
+        aberto: { roadmaps: [], pendencias: [] },
+    };
+}
+
+/** Descrição de um evento via `orca calendar get`. Falha vira descrição vazia. */
+function buscarDescricao(ref: string): string {
+    try {
+        const stdout = execFileSync(orcaBin(), ["calendar", "get", "--ref", ref, "--json"], {
+            encoding: "utf-8",
+            stdio: ["ignore", "pipe", "pipe"],
+            timeout: GET_TIMEOUT_MS,
+        });
+        const parsed = JSON.parse(stdout) as { result?: { event?: { description?: unknown } } };
+        const desc = parsed.result?.event?.description;
+        return typeof desc === "string" ? desc : "";
+    } catch {
+        return "";
+    }
+}
+
+function comDescricao(ev: EventoFoco): EventoFoco {
+    return ev.ref === null ? ev : { ...ev, ...extrairChecklist(buscarDescricao(ev.ref)) };
+}
+
+function paraEventoFoco(ev: CalendarEvent): EventoFoco | null {
+    const ini = toLocalCalendarParts(ev.start, ev.allDay);
+    if (ini.date === null) return null;
+    const fim = !ev.allDay && ev.end !== undefined ? toLocalCalendarParts(ev.end, false) : null;
+    return {
+        data: ini.date,
+        inicio: ev.allDay ? null : ini.time,
+        fim: ev.allDay ? null : (fim?.time ?? null),
+        diaInteiro: ev.allDay,
+        titulo: ev.title,
+        ref: ev.ref ?? null,
+        checklist: [],
+        links: [],
+    };
+}
+
+const porHorario = (a: EventoFoco, b: EventoFoco) => (a.inicio ?? "").localeCompare(b.inicio ?? "");
+
+function roadmapsAbertos(agora: Date): RoadmapAberto[] {
+    const out: RoadmapAberto[] = [];
+    for (const p of listProjects()) {
+        if (p.status !== "ativo") continue;
+        const dir = join(projectDir(p.slug), "roadmaps");
+        if (!existsSync(dir)) continue;
+        const ultimo = readdirSync(dir).filter((n) => /^semana-.*\.md$/.test(n)).sort().at(-1);
+        if (ultimo === undefined) continue;
+        const { feitas, total, faltam } = lerRoadmapAberto(readFileSync(join(dir, ultimo), "utf-8"));
+        let proximaReuniao: string | null = null;
+        if (p.reuniao !== undefined) {
+            try {
+                proximaReuniao = calcularCiclo(p.reuniao, agora).proximaReuniaoYmd;
+            } catch {
+                proximaReuniao = null;
+            }
+        }
+        out.push({ slug: p.slug, nome: p.nome, arquivo: `projetos/${p.slug}/roadmaps/${ultimo}`, feitas, total, faltam, proximaReuniao });
+    }
+    return out;
+}
+
+function pendenciasProximas(hoje: string, agora: Date): PendenciaFoco[] {
+    const limite = somarDias(hoje, 7);
+    const out: PendenciaFoco[] = [];
+    for (const cat of listarPendencias({ referencia: agora })) {
+        for (const item of cat.itens) {
+            if (item.feito || item.prazo === null || item.prazo > limite) continue;
+            out.push({ texto: item.texto, prazo: item.prazo, hora: item.hora, categoria: cat.nome });
+        }
+    }
+    return out.sort((a, b) => a.prazo.localeCompare(b.prazo) || (a.hora ?? "").localeCompare(b.hora ?? ""));
+}
+
+/**
+ * Monta o foco. Usa o cache de `.brain/foco.json` se tiver menos de 15 min e for do
+ * mesmo dia, a não ser que `forcar`. Sem Orca, devolve o último cache (ou seções
+ * vazias) com `erro` preenchido; nunca lança.
+ */
+export function montarFoco(opts: { agora?: Date; forcar?: boolean } = {}): Foco {
+    const agora = opts.agora ?? new Date();
+    const hoje = formatLocalIsoDate(agora);
+    const cache = lerCache();
+
+    if (opts.forcar !== true && cache !== null && cache.foco.hoje.data === hoje
+        && agora.getTime() - cache.geradoEm < CACHE_VALIDADE_MS) {
+        return cache.foco;
+    }
+
+    // Janela para trás de 7 dias: a Meta da semana fica só no primeiro dia.
+    const resultado = fetchCalendarEvents({ de: somarDias(hoje, -7), ate: somarDias(hoje, 8) });
+    if (!resultado.ok) {
+        const base = cache !== null ? cache.foco : focoVazio(hoje, agora, null);
+        return { ...base, erro: resultado.reason };
+    }
+
+    const eventos = resultado.events.map(paraEventoFoco).filter((e): e is EventoFoco => e !== null);
+    const meta = escolherMeta(eventos, hoje);
+    const dias = Array.from({ length: 7 }, (_, i) => somarDias(hoje, i + 1));
+
+    const foco: Foco = {
+        atualizadoEm: formatLocalIsoTimestamp(agora),
+        erro: null,
+        hoje: {
+            data: hoje,
+            eventos: eventos.filter((e) => e.data === hoje && !ehMeta(e.titulo)).sort(porHorario).map(comDescricao),
+        },
+        semana: {
+            meta: meta === null ? null : comDescricao(meta),
+            dias: dias.map((data) => ({
+                data,
+                eventos: eventos.filter((e) => e.data === data && !ehMeta(e.titulo)).sort(porHorario),
+            })),
+        },
+        aberto: { roadmaps: roadmapsAbertos(agora), pendencias: pendenciasProximas(hoje, agora) },
+    };
+    gravarCache({ geradoEm: agora.getTime(), foco });
+    return foco;
 }

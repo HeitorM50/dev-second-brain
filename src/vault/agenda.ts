@@ -12,6 +12,8 @@ export type CalendarEvent = {
     end?: string;
     allDay: boolean;
     location?: string;
+    /** Referência do Orca (`calendar:...:event:...`); usada por `orca calendar get`. */
+    ref?: string;
 };
 
 export type CalendarFetchResult =
@@ -225,6 +227,7 @@ export function parseCalendarEvents(rawStdout: string): CalendarFetchResult {
             allDay,
             ...(end !== undefined && end.length > 0 ? { end } : {}),
             ...(location !== undefined ? { location } : {}),
+            ...(typeof item["ref"] === "string" && item["ref"].length > 0 ? { ref: item["ref"] } : {}),
         });
     }
 
