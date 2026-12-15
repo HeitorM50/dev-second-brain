@@ -3,6 +3,13 @@
 
 const DEFAULT_OLLAMA_HOST = "http://localhost:11434";
 const DEFAULT_EMBED_TIMEOUT_MS = 15_000;
+
+// Timeout para embeddings em lote (indexação, revisão de similares). Com o pool de
+// concorrência, o Ollama na CPU atende ~1 pedido por vez: o último da fila espera os
+// outros terminarem, e esse tempo parado conta no relógio. Medido em 2026-12-15:
+// 4 pedidos paralelos de ~1800 chars levaram até 18s — estourando os 15s da busca.
+// A busca interativa segue com 15s para cair rápido no plano B se o Ollama travar.
+export const BULK_EMBED_TIMEOUT_MS = 60_000;
 const DEFAULT_STATUS_TIMEOUT_MS = 3_000;
 
 // bge-m3: modelo multilíngue (1024 dimensões). Substituiu o nomic-embed-text,
@@ -92,9 +99,13 @@ function describeFetchError(error: unknown, host: string): string {
     return `falha de conexão com ${host} (${code ?? detail})`;
 }
 
-export async function embed(text: string): Promise<number[]> {
+export async function embed(
+    text: string,
+    options: { timeoutMs?: number } = {},
+): Promise<number[]> {
     const host = ollamaHost();
-    const timeout = ollamaTimeoutMs(DEFAULT_EMBED_TIMEOUT_MS);
+    // OLLAMA_TIMEOUT_MS, quando definido, vence o padrão de quem chamou.
+    const timeout = ollamaTimeoutMs(options.timeoutMs ?? DEFAULT_EMBED_TIMEOUT_MS);
     let response: Response;
 
     try {

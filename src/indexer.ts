@@ -8,7 +8,7 @@ import { readFileSync, statSync } from "node:fs";
 
 import { mapWithConcurrency } from "./concurrency.js";
 import { parseFrontmatter, type NoteMeta } from "./frontmatter.js";
-import { embed, EMBEDDING_MODEL } from "./embed.js";
+import { BULK_EMBED_TIMEOUT_MS, embed, EMBEDDING_MODEL } from "./embed.js";
 import { hashText, loadEmbeddingCache, loadIndex, saveIndex, type IndexedChunk } from "./store.js";
 import { listVaultFiles, type VaultConfig } from "./vaults.js";
 
@@ -200,7 +200,7 @@ export async function buildVaultIndex(vault: string, config: VaultConfig): Promi
         CONCURRENCY,
         async (chunk) => {
             try {
-                return await embed(chunk.text);
+                return await embed(chunk.text, { timeoutMs: BULK_EMBED_TIMEOUT_MS });
             } catch (error) {
                 const detail = error instanceof Error ? error.message : String(error);
                 failures.push(`${chunk.source} (${chunk.text.length} chars): ${detail}`);

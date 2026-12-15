@@ -5,7 +5,7 @@
 // duas implementações para manter.
 
 import { mapWithConcurrency } from "./concurrency.js";
-import { EMBEDDING_MODEL, EmbeddingUnavailableError, embed } from "./embed.js";
+import { BULK_EMBED_TIMEOUT_MS, EMBEDDING_MODEL, EmbeddingUnavailableError, embed } from "./embed.js";
 import { recordHealth } from "./health.js";
 import { hybridSearch, lexicalSearch, type Searchable, type SearchHit } from "./store.js";
 
@@ -74,7 +74,7 @@ export async function findNearestNotes(
     let lexicalFallback = false;
 
     try {
-        embeddings = await mapWithConcurrency(texts, CONCURRENCY, (text) => embed(text));
+        embeddings = await mapWithConcurrency(texts, CONCURRENCY, (text) => embed(text, { timeoutMs: BULK_EMBED_TIMEOUT_MS }));
         recordHealth("ollama", true, EMBEDDING_MODEL);
     } catch (error) {
         if (!(error instanceof EmbeddingUnavailableError)) {

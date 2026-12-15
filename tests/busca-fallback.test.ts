@@ -223,6 +223,44 @@ describe("busca lexical de fallback e falhas de embedding", () => {
         }
     });
 
+    it("embed respeita o timeoutMs de quem chama (lote usa prazo maior que a busca)", async () => {
+        // Servidor lento: responde só depois de 150ms, como um Ollama com fila.
+        const slowServer = createServer((_req, res) => {
+            setTimeout(() => {
+                res.writeHead(200, { "Content-Type": "application/json" });
+                res.end(JSON.stringify({ embedding: [0.1, 0.2, 0.3] }));
+            }, 150);
+        });
+
+        await new Promise<void>((resolve) => {
+            slowServer.listen(0, "127.0.0.1", () => resolve());
+        });
+
+        const address = slowServer.address();
+        assert.ok(address !== null && typeof address === "object");
+
+        try {
+            process.env["OLLAMA_HOST"] = `http://127.0.0.1:${address.port}`;
+            delete process.env["OLLAMA_TIMEOUT_MS"];
+
+            // Prazo curto demais para a fila: esgota.
+            await assert.rejects(
+                () => embed("trecho no fim da fila", { timeoutMs: 50 }),
+                (error: unknown) => {
+                    assert.ok(error instanceof EmbeddingUnavailableError);
+                    assert.match(error.message, /tempo esgotado/i);
+                    return true;
+                },
+            );
+
+            // Prazo de lote: espera a fila andar e recebe o vetor.
+            const vector = await embed("trecho no fim da fila", { timeoutMs: 1_000 });
+            assert.deepEqual(vector, [0.1, 0.2, 0.3]);
+        } finally {
+            await closeServer(slowServer);
+        }
+    });
+
     it("embed e embeddingStatus rejeitam resposta JSON null ou não-objeto com EmbeddingUnavailableError", async () => {
         const nullServer = await startStubServer(() => ({ status: 200, body: null }));
 
