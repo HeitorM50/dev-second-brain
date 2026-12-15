@@ -1,5 +1,15 @@
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+    existsSync,
+    mkdirSync,
+    readdirSync,
+    readFileSync,
+    renameSync,
+    statSync,
+    unlinkSync,
+    utimesSync,
+    writeFileSync,
+} from "node:fs";
 import { join, resolve } from "node:path";
 import { recordHealth } from "../../health.js";
 import { readEstado, writeEstado } from "../../vault/estado.js";
@@ -155,7 +165,28 @@ function montarContexto(project: Project): string | null {
     return partes.join("\n\n");
 }
 
+/** Dispara, sem esperar, a recuperação de payloads órfãos — só se houver algum. */
+function dispararRecuperacao(): void {
+    try {
+        if (listarPayloadsOrfaos().length === 0) {
+            return;
+        }
+        const filho = spawn(BIN_BRAIN, ["hook", "session-end", "--recuperar"], {
+            detached: true,
+            stdio: "ignore",
+            env: process.env,
+        });
+        filho.on("error", () => {
+            // Sem recuperação agora: a próxima sessão tenta de novo.
+        });
+        filho.unref();
+    } catch {
+        // Nunca pode quebrar a abertura da sessão.
+    }
+}
+
 async function sessionStart(): Promise<number> {
+    dispararRecuperacao();
     try {
         const payload = parsePayload(await readStdin());
         if (payload === null) {
@@ -321,7 +352,7 @@ function rodarModelo(prompt: string): { ok: true; saida: string } | { ok: false;
  * grava log e estado e commita. Relemos o estado AQUI DENTRO para que duas sessões que
  * terminam juntas se enfileirem, e a segunda parta do estado já atualizado pela primeira.
  */
-function resumirSessao(project: Project, conversa: string): number {
+function resumirSessao(project: Project, conversa: string, recuperadaDe?: Date): number {
     const estadoAtual = readEstado(project.slug) ?? "";
     const modelo = rodarModelo(montarPrompt(project, estadoAtual, conversa));
     if (!modelo.ok) {
@@ -333,6 +364,23 @@ function resumirSessao(project: Project, conversa: string): number {
     if (log === null && estado === null) {
         recordHealth(COMPONENTE_SAUDE, false, "resposta do modelo sem os blocos <LOG> e <ESTADO>");
         return 1;
+    }
+
+    // Sessão recuperada (o processo original morreu): grava só o log, no dia em que ela
+    // terminou. Nunca reescreve o estado — uma foto antiga apagaria o estado atual.
+    if (recuperadaDe !== undefined) {
+        if (log === null) {
+            recordHealth(COMPONENTE_SAUDE, false, "sessão recuperada sem bloco <LOG>");
+            return 1;
+        }
+        appendLog(project.slug, {
+            titulo: "Resumo da sessão (Claude Code, recuperada)",
+            corpo: log,
+            quando: recuperadaDe,
+        });
+        commitVault(`sessão(${project.slug}): log recuperado de ${recuperadaDe.toISOString().slice(0, 10)}`);
+        recordHealth(COMPONENTE_SAUDE, true);
+        return 0;
     }
 
     if (log !== null) {
@@ -370,7 +418,10 @@ function resumirSessao(project: Project, conversa: string): number {
  * sem persistência), igual a uma sessão trivial: o Claude Code só grava o arquivo quando há
  * mensagem. Transcript legível e curto também é trivial e some sem registro.
  */
-export async function processarSessionEnd(arquivo: string): Promise<number> {
+export async function processarSessionEnd(
+    arquivo: string,
+    recuperadaDe?: Date,
+): Promise<number> {
     let manterPayload = false;
     try {
         const payload = parsePayload(readFileSync(arquivo, "utf-8"));
@@ -404,17 +455,29 @@ export async function processarSessionEnd(arquivo: string): Promise<number> {
             return 0; // sessão trivial: não chama o modelo nem grava nada
         }
 
-        return await withLock(
+        const codigo = await withLock(
             `projeto-${project.slug}`,
-            () => resumirSessao(project, resumo.texto),
+            () => resumirSessao(project, resumo.texto, recuperadaDe),
             { timeoutMs: LOCK_TIMEOUT_MS },
         );
+        // Recuperação que falha é a última chance daquela sessão: guarda o payload.
+        manterPayload ||= codigo !== 0 && recuperadaDe !== undefined;
+        return codigo;
     } catch (error) {
+        manterPayload ||= recuperadaDe !== undefined;
         const motivo = error instanceof Error ? error.message : String(error);
         recordHealth(COMPONENTE_SAUDE, false, motivo);
         return 1;
     } finally {
-        if (!manterPayload) {
+        if (manterPayload && recuperadaDe !== undefined) {
+            // Fora do padrão da varredura: não é tentado de novo (falha permanente
+            // chamaria o modelo a cada sessão), mas fica em .brain/ para inspeção.
+            try {
+                renameSync(arquivo, arquivo.replace("hook-session-recuperando-", "hook-session-falhou-"));
+            } catch {
+                // já movido ou removido
+            }
+        } else if (!manterPayload) {
             try {
                 unlinkSync(arquivo);
             } catch {
@@ -422,6 +485,67 @@ export async function processarSessionEnd(arquivo: string): Promise<number> {
             }
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// session-end --recuperar (payloads órfãos)
+// ---------------------------------------------------------------------------
+
+// O processamento normal apaga o payload no `finally`, mesmo em erro. Payload que sobra
+// em `.brain/` significa que o processo foi morto no meio (notebook desligado, Orca
+// fechado). Depois de 1h ninguém mais está cuidando dele: uma sessão leva minutos.
+const IDADE_ORFAO_MS = 60 * 60_000;
+const PAYLOAD_ORFAO = /^hook-session-(?:end|recuperando)-(\d+)-[a-z0-9]+\.json$/;
+
+/** Payloads órfãos em `.brain/`, com o horário em que a sessão terminou (vem do nome). */
+export function listarPayloadsOrfaos(agora: Date = new Date()): { arquivo: string; terminouEm: Date }[] {
+    const dir = internalDir();
+    if (!existsSync(dir)) {
+        return [];
+    }
+    const orfaos: { arquivo: string; terminouEm: Date }[] = [];
+    for (const nome of readdirSync(dir)) {
+        const match = PAYLOAD_ORFAO.exec(nome);
+        if (match === null || match[1] === undefined) {
+            continue;
+        }
+        const arquivo = join(dir, nome);
+        try {
+            // Idade pela mtime: a reivindicação abaixo a renova, então um payload que outra
+            // varredura acabou de pegar não parece órfão.
+            if (agora.getTime() - statSync(arquivo).mtimeMs < IDADE_ORFAO_MS) {
+                continue;
+            }
+        } catch {
+            continue; // sumiu entre o readdir e o stat: outro processo pegou
+        }
+        orfaos.push({ arquivo, terminouEm: new Date(Number(match[1])) });
+    }
+    return orfaos;
+}
+
+/**
+ * Reprocessa payloads órfãos como sessões recuperadas (só log, na data original).
+ *
+ * Cada payload é reivindicado com `rename` antes de processar: renomear é atômico, então
+ * se duas varreduras rodarem juntas só uma consegue, e a outra recebe ENOENT e pula.
+ */
+export async function recuperarPayloadsOrfaos(agora: Date = new Date()): Promise<number> {
+    let recuperados = 0;
+    for (const { arquivo, terminouEm } of listarPayloadsOrfaos(agora)) {
+        const reivindicado = arquivo.replace("hook-session-end-", "hook-session-recuperando-");
+        try {
+            renameSync(arquivo, reivindicado);
+            const instante = new Date();
+            utimesSync(reivindicado, instante, instante);
+        } catch {
+            continue;
+        }
+        if ((await processarSessionEnd(reivindicado, terminouEm)) === 0) {
+            recuperados += 1;
+        }
+    }
+    return recuperados;
 }
 
 export async function run(args: string[]): Promise<number> {
@@ -450,6 +574,11 @@ export async function run(args: string[]): Promise<number> {
                 return 2;
             }
             return processarSessionEnd(arquivo);
+        }
+        if (rest.includes("--recuperar")) {
+            const n = await recuperarPayloadsOrfaos();
+            process.stdout.write(`${n} sessão(ões) recuperada(s).\n`);
+            return 0;
         }
         if (hooksDesligados()) {
             return 0;

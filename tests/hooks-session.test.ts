@@ -8,6 +8,7 @@ import {
     readFileSync,
     readdirSync,
     rmSync,
+    utimesSync,
     writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -477,6 +478,71 @@ describe("hooks do Claude Code", () => {
                 n.startsWith("hook-session-end-"),
             );
             assert.deepEqual(pendentes, []);
+        });
+    });
+
+    describe("session-end --recuperar", () => {
+        // Payload deixado por um processo morto: o nome carrega o horário do fim da sessão.
+        function payloadOrfao(terminouEm: Date, idadeMs: number, transcript: string): string {
+            const dir = join(vaultDir, ".brain");
+            mkdirSync(dir, { recursive: true });
+            const arquivo = join(dir, `hook-session-end-${terminouEm.getTime()}-abc123.json`);
+            writeFileSync(arquivo, payload(repoDir, transcript, "SessionEnd"), "utf-8");
+            const quando = new Date(Date.now() - idadeMs);
+            utimesSync(arquivo, quando, quando);
+            return arquivo;
+        }
+
+        it("órfão antigo vira log no dia original e não toca o estado.md", () => {
+            const estadoAntes = "# Estado — atual\n\n## Onde parei\n- coisa de hoje\n";
+            writeFileSync(join(vaultDir, "projetos", SLUG, "estado.md"), estadoAntes, "utf-8");
+            const transcript = gravarTranscript(conversa(3));
+            const terminouEm = new Date(Date.UTC(2026, 11, 3, 15, 0));
+            const arquivo = payloadOrfao(terminouEm, 2 * 60 * 60_000, transcript);
+
+            const r = brain(["hook", "session-end", "--recuperar"]);
+
+            assert.equal(r.status, 0);
+            assert.match(r.stdout, /^1 sessão/);
+            assert.equal(existsSync(arquivo), false, "payload recuperado deve sumir");
+            const logDia = join(vaultDir, "projetos", SLUG, "log", "2026-12-03.md");
+            assert.ok(existsSync(logDia), "log vai para o dia em que a sessão terminou");
+            assert.match(readFileSync(logDia, "utf-8"), /recuperada/);
+            assert.match(readFileSync(logDia, "utf-8"), /hook de fim de sessão/);
+            assert.equal(estadoDoVault(), estadoAntes, "estado atual não pode ser sobrescrito");
+            assert.match(git("log", "-1", "--format=%s"), /log recuperado de 2026-12-03/);
+        });
+
+        it("recuperação que falha guarda o payload como 'falhou' e não tenta de novo", () => {
+            const transcript = gravarTranscript(conversa(3));
+            const arquivo = payloadOrfao(new Date(Date.UTC(2026, 11, 4, 23, 52)), 2 * 60 * 60_000, transcript);
+            const semModelo = { BRAIN_CLAUDE_BIN: join(tempRoot, "nao-existe") };
+
+            const r = brain(["hook", "session-end", "--recuperar"], undefined, semModelo);
+
+            assert.equal(r.status, 0);
+            assert.match(r.stdout, /^0 sessão/);
+            assert.equal(existsSync(arquivo), false);
+            const restantes = readdirSync(join(vaultDir, ".brain")).filter((n) => n.startsWith("hook-session-"));
+            assert.equal(restantes.length, 1);
+            assert.match(restantes[0] ?? "", /^hook-session-falhou-/);
+
+            // Uma segunda varredura não pega o que falhou.
+            const r2 = brain(["hook", "session-end", "--recuperar"], undefined, semModelo);
+            assert.match(r2.stdout, /^0 sessão/);
+            assert.equal(lerSaude()["hook-session-end"]?.ok, false);
+        });
+
+        it("payload recente (processamento ainda em curso) não é tocado", () => {
+            const transcript = gravarTranscript(conversa(3));
+            const arquivo = payloadOrfao(new Date(), 5 * 60_000, transcript);
+
+            const r = brain(["hook", "session-end", "--recuperar"]);
+
+            assert.equal(r.status, 0);
+            assert.match(r.stdout, /^0 sessão/);
+            assert.equal(existsSync(arquivo), true);
+            assert.equal(existsSync(stdinLog), false, "o modelo não pode ser chamado");
         });
     });
 });
