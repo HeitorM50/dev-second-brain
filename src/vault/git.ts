@@ -2,6 +2,7 @@ import { withLockSync } from "./lock.js";
 import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { garantirLinksDeProjeto } from "./links-projeto.js";
 import { brainHome } from "./paths.js";
 
 function runGit(args: string[], cwd: string): string {
@@ -67,6 +68,14 @@ function commitVaultSemTrava(message: string): boolean {
 
     ensureVaultRepo();
     const home = brainHome();
+
+    // Toda nota de projeto ganha link para o hub antes de entrar no commit (ver
+    // links-projeto.ts). Falhar aqui nunca pode impedir o commit da escrita real.
+    try {
+        garantirLinksDeProjeto();
+    } catch {
+        // segue sem os links; a próxima escrita tenta de novo
+    }
 
     runGit(["add", "-A"], home);
     const status = runGit(["status", "--porcelain"], home).trim();

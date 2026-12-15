@@ -102,7 +102,11 @@ describe("script de migração scripts/migrar.ts", () => {
         for (const filename of srcFiles) {
             const original = readFileSync(join(srcDsbDir, filename), "utf-8");
             const copied = readFileSync(join(destDsbDir, filename), "utf-8");
-            assert.equal(copied, original, `conteúdo/frontmatter divergiu em ${filename}`);
+            // O commit do vault acrescenta o rodapé que liga a nota ao hub do projeto
+            // (links-projeto.ts); a migração em si tem de preservar todo o resto.
+            const rodape = /\n---\nProjeto: \[\[projetos\/dev-second-brain\/projeto\|[^\]]+\]\]\n$/;
+            assert.match(copied, rodape, `rodapé de projeto ausente em ${filename}`);
+            assert.equal(copied.replace(rodape, ""), original, `conteúdo/frontmatter divergiu em ${filename}`);
             assert.equal(existsSync(join(srcDsbDir, filename)), true, "original não pode ser apagado");
         }
 

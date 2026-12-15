@@ -133,7 +133,11 @@ describe("CLI brain", () => {
         assert.equal(logRes.status, 0, logRes.stderr);
         const logPath = logRes.stdout.trim();
         const logContent = readFileSync(logPath, "utf-8");
-        assert.match(logContent, /^## \d{2}:\d{2} · sessão de teste\nteste de log\nsegunda linha\n\n$/);
+        // O commit do vault liga o log ao hub do projeto (links-projeto.ts).
+        assert.match(
+            logContent,
+            /^## \d{2}:\d{2} · sessão de teste\nteste de log\nsegunda linha\n\n\n---\nProjeto: \[\[projetos\/heitor-docs\/projeto\|Iniciação científica\]\]\n$/,
+        );
 
         // git log do vault contém os commits do motor e nenhum trailer de co-autor
         const gitLog = execFileSync("git", ["log", "--format=%s%n%b"], {
