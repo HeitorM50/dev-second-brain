@@ -3,6 +3,9 @@ import { esfriando, type EsfriandoItem } from "../../vault/atividade.js";
 export const description = "Mostra projetos ativos e quais estão esfriando conforme o ritmo.";
 
 function formatRitmo(ritmoDias: number): string {
+    if (!Number.isFinite(ritmoDias)) {
+        return "livre";
+    }
     switch (ritmoDias) {
         case 1:
             return "diario";

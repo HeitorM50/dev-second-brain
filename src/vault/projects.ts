@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFi
 import { dirname, join, resolve, sep } from "node:path";
 import { formatYamlScalar, parseVaultFrontmatter } from "./frontmatter.js";
 import { expandHome, isValidSlug, projectDir, projectsDir } from "./paths.js";
+import { repoPrincipal } from "./repo-git.js";
 
 export type ProjectStatus = "ativo" | "pausado" | "arquivado";
 
@@ -22,11 +23,19 @@ const RITMO_MAP: Record<string, number> = {
     semanal: 7,
     quinzenal: 14,
     mensal: 30,
+    // Projeto descoberto sozinho: registra log, estado e grafo, mas não cobra ritmo
+    // (nunca "esfria") e não recebe sugestões semanais.
+    livre: Number.POSITIVE_INFINITY,
 };
 
 const VALID_STATUSES = new Set<ProjectStatus>(["ativo", "pausado", "arquivado"]);
 
-/** Normaliza `ritmo` textual (`diario`, `semanal`, `quinzenal`, `mensal`) ou numérico para dias. */
+/** `true` quando o projeto não cobra ritmo (`ritmo: livre`). */
+export function isRitmoLivre(project: Pick<Project, "ritmoDias">): boolean {
+    return !Number.isFinite(project.ritmoDias);
+}
+
+/** Normaliza `ritmo` textual (`diario`, `semanal`, `quinzenal`, `mensal`, `livre`) ou numérico para dias. */
 export function parseRitmoDias(raw: string): number {
     const normalized = raw
         .trim()
@@ -47,7 +56,7 @@ export function parseRitmoDias(raw: string): number {
     }
 
     throw new Error(
-        `Ritmo inválido "${raw}": use diario, semanal, quinzenal, mensal ou um número inteiro positivo de dias.`,
+        `Ritmo inválido "${raw}": use diario, semanal, quinzenal, mensal, livre ou um número inteiro positivo de dias.`,
     );
 }
 
@@ -195,7 +204,17 @@ function isPathInside(candidate: string, base: string): boolean {
  * Aceita subpastas e worktrees cujo caminho começa pelo repo; vence o prefixo mais longo.
  */
 export function projectForPath(dir: string): Project | null {
-    const resolvedDir = safeRealpath(expandHome(dir));
+    const direto = projectForResolvedPath(safeRealpath(expandHome(dir)));
+    if (direto !== null) {
+        return direto;
+    }
+    // Worktree fora da pasta do repo (ex.: ~/orca/workspaces/<Repo>/<branch>): o git
+    // diz qual é o repo principal, e o projeto é o desse repo.
+    const principal = repoPrincipal(expandHome(dir));
+    return principal !== null ? projectForResolvedPath(safeRealpath(principal)) : null;
+}
+
+function projectForResolvedPath(resolvedDir: string): Project | null {
     let best: { project: Project; prefixLen: number } | null = null;
 
     for (const project of listProjects()) {
@@ -240,7 +259,7 @@ function buildProjetoMarkdown(
     return lines.join("\n");
 }
 
-function buildEstadoModelo(nome: string): string {
+export function buildEstadoModelo(nome: string): string {
     return [
         `# Estado — ${nome}`,
         "",

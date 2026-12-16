@@ -481,6 +481,59 @@ describe("hooks do Claude Code", () => {
         });
     });
 
+    describe("cadastro automático de repos", () => {
+        function gitRepo(nome: string): string {
+            const dir = join(tempRoot, nome);
+            mkdirSync(dir);
+            const g = (...args: string[]) =>
+                execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: dir });
+            g("init", "-q");
+            g("commit", "-q", "--allow-empty", "-m", "inicio");
+            return dir;
+        }
+
+        function projetoMd(slug: string): string | null {
+            const caminho = join(vaultDir, "projetos", slug, "projeto.md");
+            return existsSync(caminho) ? readFileSync(caminho, "utf-8") : null;
+        }
+
+        it("sessão de trabalho num repo novo cadastra o projeto com ritmo livre", () => {
+            const repo = gitRepo("Meu Repo Novo");
+            const r = processar(gravarTranscript(conversa(3)), repo);
+
+            assert.equal(r.status, 0, r.stderr);
+            const md = projetoMd("meu-repo-novo");
+            assert.ok(md !== null, "projeto deve ser criado a partir do nome da pasta");
+            assert.match(md, /ritmo: livre/);
+            assert.match(md, /nome: Meu Repo Novo/);
+            assert.ok(existsSync(join(vaultDir, "projetos", "meu-repo-novo", "log")));
+        });
+
+        it("sessão trivial (menos de 3 mensagens) não cadastra nada", () => {
+            const repo = gitRepo("so-uma-pergunta");
+            processar(gravarTranscript(conversa(1)), repo);
+            assert.equal(projetoMd("so-uma-pergunta"), null);
+        });
+
+        it("worktree fora da pasta do repo conta como o repo principal", () => {
+            const repo = gitRepo("principal");
+            const worktree = join(tempRoot, "workspaces", "principal", "minha-branch");
+            execFileSync("git", ["worktree", "add", "-q", "-b", "minha-branch", worktree], { cwd: repo });
+
+            processar(gravarTranscript(conversa(3)), worktree);
+
+            assert.ok(projetoMd("principal") !== null);
+            assert.equal(projetoMd("minha-branch"), null, "não pode virar projeto separado");
+            const projetos = readdirSync(join(vaultDir, "projetos")).sort();
+            assert.deepEqual(projetos, ["principal", SLUG].sort());
+        });
+
+        it("pasta que não é repo git não vira projeto", () => {
+            processar(gravarTranscript(conversa(3)), foraDir);
+            assert.deepEqual(readdirSync(join(vaultDir, "projetos")), [SLUG]);
+        });
+    });
+
     describe("session-end --recuperar", () => {
         // Payload deixado por um processo morto: o nome carrega o horário do fim da sessão.
         function payloadOrfao(terminouEm: Date, idadeMs: number, transcript: string): string {
@@ -531,6 +584,53 @@ describe("hooks do Claude Code", () => {
             const r2 = brain(["hook", "session-end", "--recuperar"], undefined, semModelo);
             assert.match(r2.stdout, /^0 sessão/);
             assert.equal(lerSaude()["hook-session-end"]?.ok, false);
+        });
+
+        it("estado vazio aceita a sessão recuperada; uma sessão mais velha depois não o sobrescreve", () => {
+            // Projeto recém-cadastrado: estado ainda é o modelo vazio.
+            writeFileSync(
+                join(vaultDir, "projetos", SLUG, "estado.md"),
+                "# Estado — projeto-teste\n\n## Onde parei\n- Projeto recém-registrado.\n\n## Próximo passo\n- Definir o primeiro foco de trabalho.\n\n## Em aberto\n- (nenhum item registrado)\n",
+                "utf-8",
+            );
+            const transcript = gravarTranscript(conversa(3));
+            payloadOrfao(new Date(Date.UTC(2026, 11, 10, 15, 0)), 2 * 60 * 60_000, transcript);
+            brain(["hook", "session-end", "--recuperar"]);
+            assert.match(estadoDoVault(), /Hook de fim de sessão pronto/, "modelo vazio recebe o estado");
+
+            // Agora chega uma sessão de antes (03/12): mais velha que o carimbo (10/12).
+            const reply = join(tempRoot, "reply.txt");
+            writeFileSync(reply, RESPOSTA_BOA.replace("Hook de fim de sessão pronto.", "FOTO VELHA"), "utf-8");
+            payloadOrfao(new Date(Date.UTC(2026, 11, 3, 15, 0)), 2 * 60 * 60_000, transcript);
+            brain(["hook", "session-end", "--recuperar"]);
+
+            assert.doesNotMatch(estadoDoVault(), /FOTO VELHA/);
+            assert.ok(existsSync(join(vaultDir, "projetos", SLUG, "log", "2026-12-03.md")), "o log entra mesmo assim");
+        });
+
+        it("falha do modelo registra o erro real, não o log do mise que vem antes", () => {
+            const barulhento = join(tempRoot, "claude-barulhento.sh");
+            writeFileSync(
+                barulhento,
+                [
+                    "#!/bin/sh",
+                    "cat > /dev/null",
+                    "echo 'mise ~/.config/mise/config.toml tools: claude@2.1.325' >&2",
+                    "echo 'mise ████ 1/1 · installed 0 tools' >&2",
+                    "echo 'API Error: limite de uso atingido' >&2",
+                    "exit 1",
+                    "",
+                ].join("\n"),
+                "utf-8",
+            );
+            chmodSync(barulhento, 0o755);
+            payloadOrfao(new Date(Date.UTC(2026, 11, 5, 12, 0)), 2 * 60 * 60_000, gravarTranscript(conversa(3)));
+
+            brain(["hook", "session-end", "--recuperar"], undefined, { BRAIN_CLAUDE_BIN: barulhento });
+
+            const detalhe = lerSaude()["hook-session-end"]?.detail ?? "";
+            assert.match(detalhe, /limite de uso atingido/);
+            assert.doesNotMatch(detalhe, /mise/);
         });
 
         it("payload recente (processamento ainda em curso) não é tocado", () => {

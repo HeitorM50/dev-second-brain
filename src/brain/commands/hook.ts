@@ -16,7 +16,8 @@ import { readEstado, writeEstado } from "../../vault/estado.js";
 import { commitVault } from "../../vault/git.js";
 import { appendLog } from "../../vault/log.js";
 import { brainHome, internalDir } from "../../vault/paths.js";
-import { type Project, projectForPath } from "../../vault/projects.js";
+import { podeSerProjeto, projetoDaSessao } from "../../vault/descoberta.js";
+import { buildEstadoModelo, type Project, projectForPath } from "../../vault/projects.js";
 import { withLock } from "../../vault/lock.js";
 import { lerTranscript, type TranscriptResumo } from "../../vault/transcript.js";
 
@@ -232,7 +233,7 @@ async function sessionEnd(): Promise<number> {
         if (payload === null || payload.transcriptPath.length === 0) {
             return 0;
         }
-        if (projectForPath(payload.cwd) === null) {
+        if (!podeSerProjeto(payload.cwd)) {
             return 0;
         }
 
@@ -341,10 +342,55 @@ function rodarModelo(prompt: string): { ok: true; saida: string } | { ok: false;
         return { ok: false, motivo: `falha ao executar "${bin}": ${resultado.error.message}` };
     }
     if (resultado.status !== 0) {
-        const detalhe = (resultado.stderr ?? "").trim().slice(0, 200);
+        // O `claude` instalado via mise imprime o log do mise antes de tudo; o erro real
+        // vem no fim. Descarta o ruído e guarda o FINAL (em 2026-12-15 os primeiros 200
+        // caracteres eram só mise, e 34 falhas ficaram sem motivo registrado).
+        const detalhe = (resultado.stderr ?? "")
+            .split("\n")
+            .filter((linha) => !/^mise\b/.test(linha.trim()))
+            .join("\n")
+            .trim()
+            .slice(-300);
         return { ok: false, motivo: `"${bin}" saiu com código ${resultado.status}: ${detalhe}` };
     }
     return { ok: true, saida: resultado.stdout ?? "" };
+}
+
+/**
+ * Carimbo do estado: horário da sessão que gerou o `estado.md` atual de cada projeto,
+ * em `.brain/estado-carimbo.json`. Permite à recuperação saber se tem a foto mais nova.
+ */
+function caminhoCarimbos(): string {
+    return join(internalDir(), "estado-carimbo.json");
+}
+
+function lerCarimbos(): Record<string, string> {
+    try {
+        const dados: unknown = JSON.parse(readFileSync(caminhoCarimbos(), "utf-8"));
+        return typeof dados === "object" && dados !== null ? (dados as Record<string, string>) : {};
+    } catch {
+        return {};
+    }
+}
+
+function gravarCarimboEstado(slug: string, quando: Date): void {
+    const carimbos = lerCarimbos();
+    carimbos[slug] = quando.toISOString();
+    mkdirSync(internalDir(), { recursive: true });
+    writeFileSync(caminhoCarimbos(), `${JSON.stringify(carimbos, null, 2)}\n`, "utf-8");
+}
+
+/**
+ * Uma sessão recuperada pode reescrever o estado? Sim se ele ainda é o modelo vazio
+ * (projeto recém-descoberto) ou se a sessão é mais nova que a que gerou o estado.
+ * Sem carimbo e com conteúdo: não — não dá para saber de quando ele é.
+ */
+function estadoPodeReceber(project: Project, estadoAtual: string, sessao: Date): boolean {
+    if (estadoAtual.trim() === buildEstadoModelo(project.nome).trim() || estadoAtual.trim() === "") {
+        return true;
+    }
+    const carimbo = lerCarimbos()[project.slug];
+    return carimbo !== undefined && sessao.getTime() > new Date(carimbo).getTime();
 }
 
 /**
@@ -366,8 +412,9 @@ function resumirSessao(project: Project, conversa: string, recuperadaDe?: Date):
         return 1;
     }
 
-    // Sessão recuperada (o processo original morreu): grava só o log, no dia em que ela
-    // terminou. Nunca reescreve o estado — uma foto antiga apagaria o estado atual.
+    // Sessão recuperada (o processo original morreu, ou sessão de antes do cadastro
+    // automático): o log vai para o dia em que ela terminou. O estado só é reescrito se
+    // esta sessão for a foto mais nova — uma foto antiga nunca apaga a atual.
     if (recuperadaDe !== undefined) {
         if (log === null) {
             recordHealth(COMPONENTE_SAUDE, false, "sessão recuperada sem bloco <LOG>");
@@ -378,7 +425,13 @@ function resumirSessao(project: Project, conversa: string, recuperadaDe?: Date):
             corpo: log,
             quando: recuperadaDe,
         });
-        commitVault(`sessão(${project.slug}): log recuperado de ${recuperadaDe.toISOString().slice(0, 10)}`);
+        const atualizaEstado = estado !== null && estadoPodeReceber(project, estadoAtual, recuperadaDe);
+        if (atualizaEstado) {
+            writeEstado(project.slug, `${estado}\n`);
+            gravarCarimboEstado(project.slug, recuperadaDe);
+        }
+        const dia = recuperadaDe.toISOString().slice(0, 10);
+        commitVault(`sessão(${project.slug}): ${atualizaEstado ? "log e estado" : "log"} recuperado de ${dia}`);
         recordHealth(COMPONENTE_SAUDE, true);
         return 0;
     }
@@ -391,6 +444,7 @@ function resumirSessao(project: Project, conversa: string, recuperadaDe?: Date):
     const estadoAtualizado = log !== null && estado !== null;
     if (estadoAtualizado) {
         writeEstado(project.slug, `${estado}\n`);
+        gravarCarimboEstado(project.slug, new Date());
     }
 
     commitVault(
@@ -429,8 +483,7 @@ export async function processarSessionEnd(
             return 0;
         }
 
-        const project = projectForPath(payload.cwd);
-        if (project === null) {
+        if (!podeSerProjeto(payload.cwd)) {
             return 0;
         }
 
@@ -453,6 +506,13 @@ export async function processarSessionEnd(
 
         if (resumo.mensagensUsuario < MIN_MENSAGENS_USUARIO) {
             return 0; // sessão trivial: não chama o modelo nem grava nada
+        }
+
+        // Só aqui, com trabalho real confirmado, um repo desconhecido vira projeto:
+        // abrir o Claude num repo para uma pergunta rápida não cadastra nada.
+        const project = projetoDaSessao(payload.cwd);
+        if (project === null) {
+            return 0;
         }
 
         const codigo = await withLock(
@@ -532,7 +592,9 @@ export function listarPayloadsOrfaos(agora: Date = new Date()): { arquivo: strin
  */
 export async function recuperarPayloadsOrfaos(agora: Date = new Date()): Promise<number> {
     let recuperados = 0;
-    for (const { arquivo, terminouEm } of listarPayloadsOrfaos(agora)) {
+    // Ordem cronológica: cada sessão recuperada parte do estado deixado pela anterior.
+    const orfaos = listarPayloadsOrfaos(agora).sort((a, b) => a.terminouEm.getTime() - b.terminouEm.getTime());
+    for (const { arquivo, terminouEm } of orfaos) {
         const reivindicado = arquivo.replace("hook-session-end-", "hook-session-recuperando-");
         try {
             renameSync(arquivo, reivindicado);

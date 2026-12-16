@@ -19,7 +19,7 @@ import { commitVault } from "./git.js";
 import { withLockSync } from "./lock.js";
 import { renderSection } from "./painel.js";
 import { projectDir } from "./paths.js";
-import { getProject, listProjects, type Project } from "./projects.js";
+import { getProject, isRitmoLivre, listProjects, type Project } from "./projects.js";
 
 export const MAX_SUGESTOES = 3;
 export const RETENCAO_SEMANAS = 4;
@@ -239,7 +239,11 @@ export function precisaSugestoes(slug: string, agora = new Date()): boolean {
 
 /** Lista projetos ativos que ainda não receberam sugestões na semana ISO de `agora`. */
 export function projetosQuePrecisamSugestoes(agora = new Date()): Project[] {
-    return listProjects().filter((p) => p.status === "ativo" && precisaSugestoes(p.slug, agora));
+    // Projetos de ritmo livre (descobertos sozinhos) não recebem sugestões: cada uma é
+    // uma chamada de LLM, e repo aberto uma vez não justifica esse custo toda semana.
+    return listProjects().filter(
+        (p) => p.status === "ativo" && !isRitmoLivre(p) && precisaSugestoes(p.slug, agora),
+    );
 }
 
 function normalizeSectionKey(value: string): string {
@@ -486,7 +490,7 @@ export function contextoSugestoes(slug: string, agora = new Date()): string {
 
 /** Atualiza a seção `sugestoes` do painel `Início.md` com a primeira sugestão de cada projeto ativo. */
 export function atualizarPainelSugestoes(): void {
-    const ativos = listProjects().filter((p) => p.status === "ativo");
+    const ativos = listProjects().filter((p) => p.status === "ativo" && !isRitmoLivre(p));
     const lines: string[] = ["## Sugestões", ""];
     let count = 0;
 

@@ -3,6 +3,7 @@ import { esfriando, type EsfriandoItem } from "../../vault/atividade.js";
 import { readEstado } from "../../vault/estado.js";
 import { commitVault } from "../../vault/git.js";
 import { painelPath, renderSection } from "../../vault/painel.js";
+import { isRitmoLivre } from "../../vault/projects.js";
 
 const MS_24H = 24 * 60 * 60 * 1000;
 
@@ -19,6 +20,9 @@ function printUsage(stream: NodeJS.WriteStream): void {
 }
 
 function formatRitmo(ritmoDias: number): string {
+    if (!Number.isFinite(ritmoDias)) {
+        return "livre";
+    }
     switch (ritmoDias) {
         case 1:
             return "diario";
@@ -111,13 +115,21 @@ function buildProjetosSection(items: EsfriandoItem[]): string {
         return lines.join("\n");
     }
 
-    for (const item of items) {
+    // Projetos de ritmo livre (descobertos sozinhos) viram uma linha compacta: o link
+    // existe (navegação e grafo), mas não ocupam a lista com dezenas de repos.
+    const livres = items.filter((item) => isRitmoLivre(item.project));
+    for (const item of items.filter((i) => !isRitmoLivre(i.project))) {
         const { slug, nome } = item.project;
         const link = `[[projetos/${slug}/estado|${nome}]]`;
         const diasText = formatDias(item);
         const proximo = extractProximoPasso(readEstado(slug));
         const sufixo = proximo !== null ? ` · ${proximo}` : "";
         lines.push(`- ${link} — ${diasText}${sufixo}`);
+    }
+
+    if (livres.length > 0) {
+        const links = livres.map(({ project }) => `[[projetos/${project.slug}/estado|${project.nome}]]`);
+        lines.push("", `Descobertos (sem ritmo): ${links.join(" · ")}`);
     }
 
     return lines.join("\n");

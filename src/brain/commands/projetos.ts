@@ -4,6 +4,9 @@ import { addProject, listProjects } from "../../vault/projects.js";
 export const description = "Lista projetos registrados ou adiciona um novo projeto ao vault.";
 
 function formatRitmo(ritmoDias: number): string {
+    if (!Number.isFinite(ritmoDias)) {
+        return "livre";
+    }
     switch (ritmoDias) {
         case 1:
             return "diario";
