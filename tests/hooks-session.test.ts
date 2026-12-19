@@ -532,6 +532,25 @@ describe("hooks do Claude Code", () => {
             processar(gravarTranscript(conversa(3)), foraDir);
             assert.deepEqual(readdirSync(join(vaultDir, "projetos")), [SLUG]);
         });
+
+        it("brain log num repo novo (caminho do Codex) cadastra o projeto e grava o log", () => {
+            const repo = gitRepo("fireworks-buildathon");
+            const r = spawnSync(BIN_BRAIN, ["log", "--titulo", "primeiro passo"], {
+                cwd: repo,
+                env,
+                input: "- Feito: setup\n",
+                encoding: "utf-8",
+            });
+
+            assert.equal(r.status, 0, r.stderr);
+            assert.match(projetoMd("fireworks-buildathon") ?? "", /ritmo: livre/);
+            const logDir = join(vaultDir, "projetos", "fireworks-buildathon", "log");
+            assert.match(readdirSync(logDir).map((n) => readFileSync(join(logDir, n), "utf-8")).join(), /primeiro passo/);
+
+            // Fora de repo git continua recusando.
+            const fora = spawnSync(BIN_BRAIN, ["log", "--titulo", "x"], { cwd: foraDir, env, input: "", encoding: "utf-8" });
+            assert.equal(fora.status, 1);
+        });
     });
 
     describe("session-end --recuperar", () => {

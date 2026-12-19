@@ -1,5 +1,6 @@
 import { readEstado, writeEstado } from "../../vault/estado.js";
 import { commitVault } from "../../vault/git.js";
+import { projetoDaSessao } from "../../vault/descoberta.js";
 import { getProject, projectForPath } from "../../vault/projects.js";
 
 export const description = "Exibe ou atualiza (via --set e stdin) o estado.md de um projeto.";
@@ -49,10 +50,11 @@ export async function run(args: string[]): Promise<number> {
     }
 
     if (setMode) {
-        const targetSlug = slug ?? projectForPath(process.cwd())?.slug;
+        // Gravar estado também cadastra o repo desconhecido (ver brain log).
+        const targetSlug = slug ?? projetoDaSessao(process.cwd())?.slug;
         if (targetSlug === undefined) {
             process.stderr.write(
-                "Informe o slug do projeto ou rode dentro de um repositório registrado.\n",
+                "Informe o slug do projeto ou rode dentro de um repositório git.\n",
             );
             return 2;
         }

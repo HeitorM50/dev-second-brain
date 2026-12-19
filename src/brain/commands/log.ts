@@ -1,6 +1,7 @@
 import { commitVault } from "../../vault/git.js";
 import { appendLog } from "../../vault/log.js";
-import { getProject, projectForPath } from "../../vault/projects.js";
+import { projetoDaSessao } from "../../vault/descoberta.js";
+import { getProject } from "../../vault/projects.js";
 
 export const description = "Registra uma entrada no log diário de um projeto (corpo via stdin).";
 
@@ -61,7 +62,9 @@ export async function run(args: string[]): Promise<number> {
         return 2;
     }
 
-    const targetSlug = slug ?? projectForPath(process.cwd())?.slug;
+    // Escrever no log é sinal de trabalho real: repo desconhecido vira projeto aqui
+    // (é o caminho do Codex e de outras CLIs, que não têm o hook do Claude Code).
+    const targetSlug = slug ?? projetoDaSessao(process.cwd())?.slug;
     if (targetSlug === undefined) {
         process.stderr.write(
             "Nenhum projeto encontrado para a pasta atual; informe o slug explicitamente.\n",
