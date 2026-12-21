@@ -122,16 +122,26 @@ async function consultarGemini(video: string, chave: string): Promise<string> {
     return montarBloco(dados?.candidates?.[0]?.content?.parts?.[0]?.text);
 }
 
-function inserirBloco(nota: string, bloco: string): string {
+export function inserirBloco(nota: string, bloco: string, marcador: "analise" | "avaliacao"): string {
     const quebra = nota.includes("\r\n") ? "\r\n" : "\n";
     const novo = bloco.replaceAll("\n", quebra);
-    const [inicio, outroInicio] = nota.matchAll(/^<!-- brain:analise -->$/gm);
-    const [fim, outroFim] = nota.matchAll(/^<!-- \/brain:analise -->$/gm);
-    if (inicio || fim) {
+    function limites(nome: typeof marcador) {
+        const [inicio, outroInicio] = nota.matchAll(new RegExp(`^<!-- brain:${nome} -->$`, "gm"));
+        const [fim, outroFim] = nota.matchAll(new RegExp(`^<!-- /brain:${nome} -->$`, "gm"));
+        if (!inicio && !fim) return;
         if (!inicio || !fim || outroInicio || outroFim || fim.index < inicio.index) {
-            throw new FalhaReel("marcadores de análise inválidos");
+            const etapa = nome === "analise" ? "análise" : "avaliação";
+            throw new FalhaReel(`marcadores de ${etapa} inválidos`);
         }
-        return nota.slice(0, inicio.index) + novo + nota.slice(fim.index + fim[0].length);
+        return { inicio: inicio.index, fim: fim.index + fim[0].length };
+    }
+    const atual = limites(marcador);
+    if (atual) {
+        return nota.slice(0, atual.inicio) + novo + nota.slice(atual.fim);
+    }
+    const analise = marcador === "avaliacao" && limites("analise");
+    if (analise) {
+        return nota.slice(0, analise.fim) + quebra + quebra + novo + nota.slice(analise.fim);
     }
     const link = /^\[Abrir no Instagram\]\(.*\)$/m.exec(nota);
     if (!link) {
@@ -154,7 +164,7 @@ async function analisarNota(codigo: string, caminho: string, chave: string): Pro
         renovarTrava();
         const bloco = await consultarGemini(video, chave);
         renovarTrava();
-        gravarAtomico(caminho, inserirBloco(readFileSync(caminho, "utf-8"), bloco));
+        gravarAtomico(caminho, inserirBloco(readFileSync(caminho, "utf-8"), bloco, "analise"));
     } finally {
         rmSync(pasta, { recursive: true, force: true });
     }

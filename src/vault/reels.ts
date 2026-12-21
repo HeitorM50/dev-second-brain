@@ -20,11 +20,19 @@ type Tentativas = {
     proximaTentativa?: string;
 };
 
+type Etapa = Tentativas & { status: "ok" | "pendente" | "falhou" };
+type Avaliacao = Etapa & {
+    veredito?: "aplicar" | "guardar" | "descartar";
+    destino?: "front-supremo" | "setup" | "nenhum";
+    arquivoProposta?: string;
+};
+
 type Registro = Tentativas & {
     arquivoOrigem: string;
     nota: string;
     legenda: "ok" | "pendente" | "indisponivel";
-    analise?: Tentativas & { status: "ok" | "pendente" | "falhou" };
+    analise?: Etapa;
+    avaliacao?: Avaliacao;
     importadoEm: string;
 };
 
@@ -42,7 +50,7 @@ const INTERVALOS_HORAS = [1, 6, 24, 72];
 export const MAX_TENTATIVAS = INTERVALOS_HORAS.length;
 const MAX_LEGENDA = 8 * 1024;
 
-function agora(): Date {
+export function agora(): Date {
     return process.env.BRAIN_AGORA ? new Date(process.env.BRAIN_AGORA) : new Date();
 }
 
@@ -195,6 +203,26 @@ function tentativasValidas(item: Tentativas): boolean {
             && Number.isFinite(Date.parse(item.proximaTentativa))));
 }
 
+function etapaValida(item: Etapa): boolean {
+    return !!item && ["ok", "pendente", "falhou"].includes(item.status)
+        && (item.status !== "pendente" || item.tentativas < MAX_TENTATIVAS)
+        && tentativasValidas(item);
+}
+
+function avaliacaoValida(item: Avaliacao): boolean {
+    if (!etapaValida(item)) return false;
+    const { veredito, destino, arquivoProposta } = item;
+    if (item.status !== "ok") {
+        return veredito === undefined && destino === undefined && arquivoProposta === undefined;
+    }
+    if (veredito === "aplicar") {
+        return (destino === "front-supremo" || destino === "setup")
+            && typeof arquivoProposta === "string" && arquivoProposta.length > 0;
+    }
+    return (veredito === "guardar" || veredito === "descartar")
+        && destino === "nenhum" && arquivoProposta === undefined;
+}
+
 function arquivoEstado(): string {
     return join(internalDir(), "reels.json");
 }
@@ -220,10 +248,8 @@ export function lerEstado(): Map<string, Registro> {
             || !item.nota.endsWith(`-${codigo}.md`)
             || !["ok", "pendente", "indisponivel"].includes(item.legenda)
             || !tentativasValidas(item)
-            || (item.analise !== undefined && (!item.analise
-                || !["ok", "pendente", "falhou"].includes(item.analise.status)
-                || (item.analise.status === "pendente" && item.analise.tentativas >= MAX_TENTATIVAS)
-                || !tentativasValidas(item.analise)))
+            || (item.analise !== undefined && !etapaValida(item.analise))
+            || (item.avaliacao !== undefined && !avaliacaoValida(item.avaliacao))
             || typeof item.arquivoOrigem !== "string" || typeof item.importadoEm !== "string") {
             throw new Error(`Registro inválido em reels.json para ${codigo}.`);
         }
@@ -315,6 +341,7 @@ function importarSemTrava(pasta: string): ResultadoImportacao {
             nota, legenda, ...registrarTentativa(tentativas, !!dados),
             importadoEm: anterior?.importadoEm ?? instante.toISOString(),
             ...(anterior?.analise && { analise: anterior.analise }),
+            ...(anterior?.avaliacao && { avaliacao: anterior.avaliacao }),
         });
     }
     if (novas + atualizadas > 0) {

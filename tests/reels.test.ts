@@ -129,6 +129,7 @@ Segunda linha
         const antes = estado["ABC_12-z"];
         assert.equal(antes.proximaTentativa, "2026-12-16T17:00:00.000Z");
         antes.analise = { status: "ok", tentativas: 1 };
+        antes.avaliacao = { status: "ok", tentativas: 1, veredito: "guardar", destino: "nenhum" };
         writeFileSync(join(vault, ".brain/reels.json"), JSON.stringify(estado));
         const extra = "<!-- brain:analise -->\n## Resumo\n\nResumo\n<!-- /brain:analise -->\n\nMinha anotação\n";
         writeFileSync(join(vault, nota), ler(nota).replace("[Abrir", extra + "[Abrir"));

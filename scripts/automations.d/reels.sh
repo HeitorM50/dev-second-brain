@@ -14,3 +14,14 @@ criar_automacao \
     "-" \
     "haiku" \
     "600"
+
+# Avaliação com o Sonnet (sem ferramentas): ~20 s por Reel. Aos :45, fora dos
+# horários da caixa (:00/:30) e da análise (:15), que usam a mesma trava.
+# Só PROPÕE: item na inbox do front-supremo ou linha em reels/propostas.md.
+criar_automacao \
+    "brain-reels-avaliar" \
+    "45 7-23 * * *" \
+    "$BRAIN reels avaliar --max 3 >/dev/null 2>&1; exit 1" \
+    "-" \
+    "haiku" \
+    "600"
