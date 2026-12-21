@@ -110,7 +110,8 @@ export function lerArquivosInbox(dir: string | null = inboxDir()): ArquivoInbox[
     const itens: ArquivoInbox[] = [];
     for (const origem of readdirSync(dir).sort()) {
         const pastaFonte = join(dir, origem);
-        if (origem.startsWith(".") || !statSync(pastaFonte).isDirectory()) {
+        // Os Reels viram notas pelo `brain reels importar`, nunca pendências.
+        if (origem === "reels" || origem.startsWith(".") || !statSync(pastaFonte).isDirectory()) {
             continue;
         }
         for (const nome of readdirSync(pastaFonte).sort()) {

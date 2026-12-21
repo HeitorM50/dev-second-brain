@@ -9,7 +9,7 @@
 criar_automacao \
     "brain-caixa" \
     "*/30 7-23 * * *" \
-    "$BRAIN caixa sincronizar >/dev/null 2>&1; $BRAIN caixa tem-novidade && $(shell_cmd "$REPO_DIR/scripts/caixa-headless.sh"); exit 1" \
+    "$BRAIN caixa sincronizar >/dev/null 2>&1; $BRAIN reels importar >/dev/null 2>&1; $BRAIN caixa tem-novidade && $(shell_cmd "$REPO_DIR/scripts/caixa-headless.sh"); exit 1" \
     "-"
 
 # De hora em hora (7h–23h), não só às 7h05: com o notebook desligado nesse
