@@ -62,7 +62,11 @@ function lerEntrada(pasta: string, nome: string): Entrada | null {
         codigo,
         url: `https://www.instagram.com/${tipo}/${codigo}/`,
         recebido,
-        comentario: (link ? body : body.replace(encontrado[0], "")).trim(),
+        // Sem frontmatter, o Atalho manda "url: <link>" no corpo: tirado o link, o rótulo
+        // "url:" sobraria sozinho e viraria um comentário falso na nota.
+        comentario: (link ? body : body.replace(encontrado[0], ""))
+            .replace(/^[ \t]*url:[ \t]*$/gim, "")
+            .trim(),
     };
 }
 

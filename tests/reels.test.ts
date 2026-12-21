@@ -205,4 +205,12 @@ Segunda linha
         assert.equal(ler(nota), anotada);
         assert.equal(JSON.parse(ler(".brain/reels.json"))["ABC_12-z"].legenda, "ok");
     });
+
+    it("aceita 'url: <link>' no corpo sem frontmatter e não cria comentário falso", () => {
+        enviar(`url: ${url}?evlk=MWU3==`);
+        responder({ description: "Legenda" });
+        importar();
+        assert.doesNotMatch(ler(nota), /^> /m);
+        assert.match(ler(nota), new RegExp(`^url: ${url}$`, "m"));
+    });
 });
