@@ -7,6 +7,7 @@ import { AbaConfig, CONFIG_PADRAO, type ConfigPainel } from "./settings";
 import { rodar, rodarJson, type OpcoesCli, type ResultadoCli } from "./cli";
 import { registrarTodo } from "./views/todo";
 import { registrarAgenda } from "./views/agenda";
+import { registrarReels } from "./views/reels";
 import { registrarLayout } from "./views/layout";
 import { registrarFila } from "./blocos/fila";
 import { registrarAreas } from "./blocos/areas";
@@ -22,6 +23,7 @@ export default class BrainPainel extends Plugin {
 
         registrarTodo(this);
         registrarAgenda(this);
+        registrarReels(this);
         registrarLayout(this);
         registrarFila(this);
         registrarAreas(this);

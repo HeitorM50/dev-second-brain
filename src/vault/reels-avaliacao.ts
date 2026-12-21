@@ -8,10 +8,11 @@ import { z } from "zod";
 import { recordHealth } from "../health.js";
 import { parseVaultFrontmatter } from "./frontmatter.js";
 import { commitVault } from "./git.js";
-import { withLock } from "./lock.js";
+import { withLock, withLockSync } from "./lock.js";
 import { brainHome, expandHome } from "./paths.js";
 import { formatLocalIsoDate } from "./pendencias.js";
 import { inserirBloco } from "./reels-analise.js";
+import { ARQUIVO_PROPOSTAS, TRAVA_PROPOSTAS } from "./reels-propostas.js";
 import {
     agora, chegouAHora, gravarAtomico, gravarEstado, lerEstado, limitarBytes, MAX_TENTATIVAS,
     registrarTentativa, renovarTrava, textoLiteral,
@@ -246,7 +247,13 @@ function proporNoLab(front: string, p: Proposta, caminho: string, autor: string,
 }
 
 function proporNoSetup(codigo: string, nota: string, p: Proposta): string {
-    const arquivo = "reels/propostas.md";
+    // Trava curta do arquivo, a mesma da lateral do Obsidian (concluir/descartar).
+    // Ordem fixa: a avaliação já segura "reels" e só depois pega esta.
+    return withLockSync(TRAVA_PROPOSTAS, () => acrescentarProposta(codigo, nota, p));
+}
+
+function acrescentarProposta(codigo: string, nota: string, p: Proposta): string {
+    const arquivo = ARQUIVO_PROPOSTAS;
     const caminho = join(brainHome(), arquivo);
     const antes = existsSync(caminho) ? readFileSync(caminho, "utf-8") : "# Propostas dos Reels\n\n";
     const id = createHash("sha256").update(`${codigo}\n${p.titulo}`).digest("hex").slice(0, 8);

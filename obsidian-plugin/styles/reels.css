@@ -1,0 +1,34 @@
+/* Lateral "Reels": reaproveita o visual do To-do (todo.css); aqui só o que é novo. */
+
+.brain-reels-titulo {
+    cursor: pointer;
+}
+
+.brain-reels-titulo:hover {
+    color: var(--text-accent);
+    text-decoration: underline;
+}
+
+.brain-reels-tipo {
+    padding: 0 6px;
+    border-radius: var(--radius-s);
+    background: var(--background-modifier-hover);
+    color: var(--text-muted);
+    font-family: var(--font-monospace);
+    font-size: var(--font-ui-smaller);
+}
+
+.brain-reels-btn,
+.brain-reels-icone-front {
+    flex-shrink: 0;
+    color: var(--text-faint);
+}
+
+.brain-reels-icone-front {
+    margin-top: 2px;
+    display: inline-flex;
+}
+
+.brain-reels-btn:hover {
+    color: var(--text-normal);
+}
