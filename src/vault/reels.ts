@@ -1,5 +1,5 @@
 // O Atalho do iPhone pode enviar o mesmo Reel em dias diferentes. O código
-// identifica a nota, e o estado local permite repetir só a busca da legenda
+// identifica a nota, e o estado local permite repetir a busca da legenda e a análise
 // sem precisar marcar ou apagar nada no clone do brain-inbox.
 
 import { execFileSync } from "node:child_process";
@@ -15,11 +15,16 @@ import { lockDir, withLockSync } from "./lock.js";
 import { brainHome, internalDir } from "./paths.js";
 import { formatLocalIsoDate, isValidHora, isValidIsoDate } from "./pendencias.js";
 
-type Registro = {
+type Tentativas = {
+    tentativas: number;
+    proximaTentativa?: string;
+};
+
+type Registro = Tentativas & {
     arquivoOrigem: string;
     nota: string;
     legenda: "ok" | "pendente" | "indisponivel";
-    tentativas: number;
+    analise?: Tentativas & { status: "ok" | "pendente" | "falhou" };
     importadoEm: string;
 };
 
@@ -33,8 +38,31 @@ type Entrada = {
 
 type Metadados = { autor: string; legenda: string };
 
-const MAX_TENTATIVAS = 5;
+const INTERVALOS_HORAS = [1, 6, 24, 72];
+export const MAX_TENTATIVAS = INTERVALOS_HORAS.length;
 const MAX_LEGENDA = 8 * 1024;
+
+function agora(): Date {
+    return process.env.BRAIN_AGORA ? new Date(process.env.BRAIN_AGORA) : new Date();
+}
+
+export function chegouAHora(item: Tentativas): boolean {
+    return !item.proximaTentativa || Date.parse(item.proximaTentativa) <= agora().getTime();
+}
+
+export function registrarTentativa(tentativas: number, sucesso: boolean): Tentativas {
+    if (sucesso) return { tentativas };
+    // O estado terminal impede outra chamada mesmo depois do último intervalo.
+    const horas = INTERVALOS_HORAS[tentativas - 1]!;
+    return { tentativas, proximaTentativa: new Date(agora().getTime() + horas * 3_600_000).toISOString() };
+}
+
+export function renovarTrava(): void {
+    // A validade da trava usa o relógio real, mesmo nos testes com BRAIN_AGORA.
+    const instante = new Date();
+    utimesSync(lockDir("reels"), instante, instante);
+}
+
 // Exige o domínio inteiro, inclusive ao reconhecer um link sem protocolo no texto.
 const LINK = /(?:^|(?<=[\s(<"']))(?:https?:\/\/)?(?:www\.)?instagram\.com\/(reels?|p)\/([\w-]+)\/?(?:[?#][^\s<>"')]+)?(?=$|[\s)>"',.!])/i;
 
@@ -80,6 +108,7 @@ function buscarLegenda(url: string): Metadados | null {
         const saida = execFileSync(bin, ["-J", "--skip-download", url], {
             encoding: "utf-8",
             stdio: ["ignore", "pipe", "pipe"],
+            env: { ...process.env, GEMINI_API_KEY: undefined },
             timeout: 30_000,
             maxBuffer: 8 * 1024 * 1024,
         });
@@ -95,21 +124,39 @@ function buscarLegenda(url: string): Metadados | null {
 
 // A legenda é texto de terceiros. Escapar também o título evita criar links
 // no grafo, imagens, tags e blocos Markdown ao abrir a nota no Obsidian.
-function textoLiteral(valor: string): string {
+export function textoLiteral(valor: string): string {
     return valor.replace(/\r\n?/g, "\n")
         .replace(/([\\[\]<>`*_#|~$])/g, "\\$1")
-        .replace(/^([ \t]*)([-+=]|\d+[.)])/gm, "$1\\$2");
+        .replace(/^([ \t]*)([-+=])/gm, "$1\\$2")
+        // Em "1)" a barra vai antes da pontuação: "\1)" mostraria a barra no Obsidian,
+        // porque Markdown só escapa pontuação, não dígitos.
+        .replace(/^([ \t]*)(\d+)([.)])/gm, "$1$2\\$3");
 }
 
-function montarNota(entrada: Entrada, status: Registro["legenda"], dados: Metadados | null): string {
+export function limitarBytes(texto: string, limite: number): string {
     // Buffer.write corta em bytes sem partir um caractere UTF-8, inclusive emojis.
-    const buffer = Buffer.alloc(MAX_LEGENDA);
-    const bytes = buffer.write(textoLiteral(dados?.legenda ?? ""));
-    const legenda = buffer.toString("utf-8", 0, bytes);
+    const buffer = Buffer.alloc(limite);
+    const bytes = buffer.write(texto);
+    return buffer.toString("utf-8", 0, bytes);
+}
+
+function montarNota(entrada: Entrada, status: Registro["legenda"], dados: Metadados | null, anterior?: string): string {
+    const legenda = limitarBytes(textoLiteral(dados?.legenda ?? ""), MAX_LEGENDA);
     const titulo = dados
         ? textoLiteral([...dados.legenda.split(/[\r\n]/, 1)[0]!].slice(0, 80).join(""))
         : `Reel ${entrada.codigo}`;
     const autor = (dados?.autor ?? "").replace(/\s+/g, " ").replaceAll("[", "［");
+    if (anterior !== undefined) {
+        // Enquanto a legenda estava pendente, a nota pode ter ganhado uma
+        // análise e anotações manuais. Só preencher os campos gerados vazios.
+        let nota = anterior.replace(/^legenda: pendente$/m, `legenda: ${status}`);
+        if (dados) {
+            nota = nota.replace(/^autor: ""$/m, () => `autor: ${formatYamlScalar(autor)}`)
+                .replace(new RegExp(`^# Reel ${entrada.codigo}$`, "m"), () => `# ${titulo}`)
+                .replace(/^## Legenda$/m, () => `## Legenda\n\n${legenda}`);
+        }
+        return nota;
+    }
     const comentario = entrada.comentario.replace(/\r\n?/g, "\n").replace(/^/gm, "> ");
     return [
         "---",
@@ -131,7 +178,7 @@ function montarNota(entrada: Entrada, status: Registro["legenda"], dados: Metada
     ].join("\n");
 }
 
-function gravarAtomico(caminho: string, conteudo: string): void {
+export function gravarAtomico(caminho: string, conteudo: string): void {
     mkdirSync(dirname(caminho), { recursive: true });
     const temporario = `${caminho}.${process.pid}.tmp`;
     try {
@@ -142,7 +189,22 @@ function gravarAtomico(caminho: string, conteudo: string): void {
     }
 }
 
-function lerEstado(caminho: string): Map<string, Registro> {
+function tentativasValidas(item: Tentativas): boolean {
+    return Number.isInteger(item.tentativas) && item.tentativas >= 1
+        && (item.proximaTentativa === undefined || (typeof item.proximaTentativa === "string"
+            && Number.isFinite(Date.parse(item.proximaTentativa))));
+}
+
+function arquivoEstado(): string {
+    return join(internalDir(), "reels.json");
+}
+
+export function gravarEstado(estado: Map<string, Registro>): void {
+    gravarAtomico(arquivoEstado(), JSON.stringify(Object.fromEntries(estado), null, 2) + "\n");
+}
+
+export function lerEstado(): Map<string, Registro> {
+    const caminho = arquivoEstado();
     if (!existsSync(caminho)) {
         return new Map();
     }
@@ -157,7 +219,11 @@ function lerEstado(caminho: string): Map<string, Registro> {
             || !/^reels\/\d{4}-\d{2}-\d{2}-[\w-]+\.md$/.test(item.nota)
             || !item.nota.endsWith(`-${codigo}.md`)
             || !["ok", "pendente", "indisponivel"].includes(item.legenda)
-            || !Number.isInteger(item.tentativas) || item.tentativas < 1
+            || !tentativasValidas(item)
+            || (item.analise !== undefined && (!item.analise
+                || !["ok", "pendente", "falhou"].includes(item.analise.status)
+                || (item.analise.status === "pendente" && item.analise.tentativas >= MAX_TENTATIVAS)
+                || !tentativasValidas(item.analise)))
             || typeof item.arquivoOrigem !== "string" || typeof item.importadoEm !== "string") {
             throw new Error(`Registro inválido em reels.json para ${codigo}.`);
         }
@@ -166,8 +232,7 @@ function lerEstado(caminho: string): Map<string, Registro> {
 }
 
 function importarSemTrava(pasta: string): ResultadoImportacao {
-    const caminho = join(internalDir(), "reels.json");
-    const estado = lerEstado(caminho);
+    const estado = lerEstado();
     const avisos: string[] = [];
     const ignorados: string[] = [];
     const entradas = new Map<string, Entrada>();
@@ -184,7 +249,7 @@ function importarSemTrava(pasta: string): ResultadoImportacao {
                 continue;
             }
             const anterior = estado.get(entrada.codigo);
-            if (anterior && anterior.legenda !== "pendente") {
+            if (anterior && (anterior.legenda !== "pendente" || !chegouAHora(anterior))) {
                 continue;
             }
             // Uma tentativa por execução. Em reenvios, preservar o primeiro comentário.
@@ -202,7 +267,7 @@ function importarSemTrava(pasta: string): ResultadoImportacao {
     for (const entrada of entradas.values()) {
         const { codigo, recebido } = entrada;
         const anterior = estado.get(codigo);
-        const agora = new Date();
+        const instante = agora();
         // Nota já existe mas o estado não a conhece (reels.json apagado ou perdido):
         // adota a nota em vez de reescrevê-la, para não apagar anotações manuais.
         const candidata = `reels/${recebido.slice(0, 10)}-${codigo}.md`;
@@ -214,15 +279,17 @@ function importarSemTrava(pasta: string): ResultadoImportacao {
                 nota: candidata,
                 legenda: lida === "ok" || lida === "indisponivel" ? lida : "pendente",
                 tentativas: 1,
-                importadoEm: agora.toISOString(),
+                importadoEm: instante.toISOString(),
             });
             adotadas++;
             continue;
         }
         // Um lote com muitas consultas de 30 s pode ultrapassar os 10 min da trava.
-        utimesSync(lockDir("reels"), agora, agora);
-        const dados = buscarLegenda(entrada.url);
-        const tentativas = (anterior?.tentativas ?? 0) + 1;
+        renovarTrava();
+        // O importador antigo deixava a quarta falha pendente para uma quinta consulta.
+        const esgotado = (anterior?.tentativas ?? 0) >= MAX_TENTATIVAS;
+        const dados = esgotado ? null : buscarLegenda(entrada.url);
+        const tentativas = esgotado ? MAX_TENTATIVAS : (anterior?.tentativas ?? 0) + 1;
         const legenda = dados ? "ok" : tentativas >= MAX_TENTATIVAS ? "indisponivel" : "pendente";
         const nota = anterior?.nota ?? candidata;
         if (!dados) {
@@ -230,7 +297,9 @@ function importarSemTrava(pasta: string): ResultadoImportacao {
         }
         if (anterior?.legenda !== legenda) {
             try {
-                gravarAtomico(join(brainHome(), nota), montarNota(entrada, legenda, dados));
+                const destino = join(brainHome(), nota);
+                const existente = anterior && existsSync(destino) ? readFileSync(destino, "utf-8") : undefined;
+                gravarAtomico(destino, montarNota(entrada, legenda, dados, existente));
             } catch (erro) {
                 avisos.push(`Falha ao gravar ${nota}: ${erro}`);
                 continue;
@@ -243,15 +312,16 @@ function importarSemTrava(pasta: string): ResultadoImportacao {
         }
         estado.set(codigo, {
             arquivoOrigem: anterior?.arquivoOrigem ?? entrada.arquivoOrigem,
-            nota, legenda, tentativas,
-            importadoEm: anterior?.importadoEm ?? agora.toISOString(),
+            nota, legenda, ...registrarTentativa(tentativas, !!dados),
+            importadoEm: anterior?.importadoEm ?? instante.toISOString(),
+            ...(anterior?.analise && { analise: anterior.analise }),
         });
     }
     if (novas + atualizadas > 0) {
         commitVault(`reels: grava ${novas + atualizadas} nota(s)`);
     }
     if (entradas.size > 0) {
-        gravarAtomico(caminho, JSON.stringify(Object.fromEntries(estado), null, 2) + "\n");
+        gravarEstado(estado);
     }
     const resumo = `${novas} nova(s), ${atualizadas} atualizada(s), ${adotadas} adotada(s), `
         + `${avisos.length} aviso(s), ${ignorados.length} ignorado(s)`;

@@ -101,7 +101,8 @@ imprimir_comando() {
 }
 
 # Contrato:
-#   criar_automacao <nome> <trigger> <precheck> <prompt|-> [modelo]
+#   criar_automacao <nome> <trigger> <precheck> <prompt|-> [modelo] [timeout_s]
+# - timeout_s: limite do precheck em segundos (padrão 300).
 # - prompt == "-" indica job determinístico (executado no precheck com exit 1).
 # - modelo padrão para jobs com agente: haiku.
 criar_automacao() {
@@ -110,6 +111,7 @@ criar_automacao() {
   local precheck="$3"
   local prompt="$4"
   local modelo="${5:-haiku}"
+  local timeout="${6:-300}"
 
   if [[ "$DRY_RUN" -eq 0 ]] && automacao_existe "$nome"; then
     echo "Pulando automação já existente: $nome"
@@ -132,7 +134,7 @@ criar_automacao() {
     fi
     # 300 s: as tarefas de IA rodam o agente dentro do precheck (modo sem aba)
     # e levam alguns minutos; o padrão do Orca (60 s) as cortaria no meio.
-    cmd+=(--precheck "$precheck" --precheck-timeout 300)
+    cmd+=(--precheck "$precheck" --precheck-timeout "$timeout")
   fi
 
   if [[ "$prompt" == "-" ]]; then

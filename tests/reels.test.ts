@@ -33,7 +33,9 @@ printf '%s\\n' "$*" >> "$PWD/chamadas"
 [ -f "$PWD/resposta" ] || exit 1
 cat "$PWD/resposta"
 `, { mode: 0o755 });
-        env = { ...process.env, BRAIN_HOME: vault, BRAIN_YTDLP_BIN: bin };
+        env = {
+            ...process.env, BRAIN_HOME: vault, BRAIN_YTDLP_BIN: bin, BRAIN_AGORA: "2026-12-16T16:00:00.000Z",
+        };
     });
 
     afterEach(() => rmSync(raiz, { recursive: true, force: true }));
@@ -117,37 +119,67 @@ Segunda linha
         assert.doesNotMatch(ler(nota), /igsh/);
     });
 
-    it("salva sem legenda, registra a falha e completa a mesma nota na próxima execução", () => {
+    it("aguarda uma hora para recuperar a legenda e preserva a análise e as anotações", () => {
         enviar("---\nurl: https://instagram.com/reels/ABC_12-z/\n---\n");
         importar();
         assert.match(ler(nota), /legenda: pendente/);
         assert.match(ler(nota), /# Reel ABC_12-z/);
         assert.equal(JSON.parse(ler(".brain/saude.json")).reels.ok, false);
-        const antes = JSON.parse(ler(".brain/reels.json"))["ABC_12-z"];
-        responder({ description: "Recuperada" });
+        const estado = JSON.parse(ler(".brain/reels.json"));
+        const antes = estado["ABC_12-z"];
+        assert.equal(antes.proximaTentativa, "2026-12-16T17:00:00.000Z");
+        antes.analise = { status: "ok", tentativas: 1 };
+        writeFileSync(join(vault, ".brain/reels.json"), JSON.stringify(estado));
+        const extra = "<!-- brain:analise -->\n## Resumo\n\nResumo\n<!-- /brain:analise -->\n\nMinha anotação\n";
+        writeFileSync(join(vault, nota), ler(nota).replace("[Abrir", extra + "[Abrir"));
+        responder({ description: "Recuperada", uploader: "Ana" });
+        env.BRAIN_AGORA = "2026-12-16T16:59:59.999Z";
+        importar();
+        assert.equal(chamadas().length, 1);
+        env.BRAIN_AGORA = antes.proximaTentativa;
         importar();
         const depois = JSON.parse(ler(".brain/reels.json"))["ABC_12-z"];
+        delete antes.proximaTentativa;
         assert.deepEqual(depois, { ...antes, tentativas: 2, legenda: "ok" });
         assert.match(ler(nota), /legenda: ok/);
+        assert.match(ler(nota), /autor: Ana/);
         assert.match(ler(nota), /# Recuperada/);
+        assert.ok(ler(nota).includes("## Legenda\n\nRecuperada\n\n" + extra));
         assert.equal(JSON.parse(ler(".brain/saude.json")).reels.ok, true);
         assert.equal(chamadas().length, 2);
     });
 
-    it("limita a uma tentativa por execução e para na quinta falha mesmo com reenvio", () => {
+    it("espaça as tentativas e para na quarta falha mesmo com reenvio", () => {
         enviar(url);
         enviar(url, "2026-12-17-1742-reel.md");
-        for (let i = 1; i <= 5; i++) {
+        for (const [i, horas] of [1, 6, 24, 72].entries()) {
             importar();
-            assert.equal(chamadas().length, i);
-            assert.match(ler(nota), i < 5 ? /legenda: pendente/ : /legenda: indisponivel/);
+            assert.equal(chamadas().length, i + 1);
+            assert.match(ler(nota), i < 3 ? /legenda: pendente/ : /legenda: indisponivel/);
+            const item = JSON.parse(ler(".brain/reels.json"))["ABC_12-z"];
+            const proxima = new Date(Date.parse(env.BRAIN_AGORA!) + horas * 3_600_000).toISOString();
+            assert.equal(item.proximaTentativa, proxima);
+            env.BRAIN_AGORA = proxima;
         }
         responder({ description: "Tarde demais" });
         importar();
-        assert.equal(chamadas().length, 5);
+        assert.equal(chamadas().length, 4);
         const item = JSON.parse(ler(".brain/reels.json"))["ABC_12-z"];
-        assert.equal(item.tentativas, 5);
+        assert.equal(item.tentativas, 4);
         assert.equal(item.legenda, "indisponivel");
+    });
+
+    it("encerra pendências antigas com quatro falhas sem fazer uma quinta consulta", () => {
+        enviar(url);
+        importar();
+        const estado = JSON.parse(ler(".brain/reels.json"));
+        estado["ABC_12-z"].tentativas = 4;
+        delete estado["ABC_12-z"].proximaTentativa;
+        writeFileSync(join(vault, ".brain/reels.json"), JSON.stringify(estado));
+        importar();
+        assert.equal(chamadas().length, 1);
+        assert.match(ler(nota), /legenda: indisponivel/);
+        assert.equal(JSON.parse(ler(".brain/reels.json"))["ABC_12-z"].legenda, "indisponivel");
     });
 
     it("conta arquivos sem URL válida e ainda importa o restante", () => {
@@ -212,5 +244,15 @@ Segunda linha
         importar();
         assert.doesNotMatch(ler(nota), /^> /m);
         assert.match(ler(nota), new RegExp(`^url: ${url}$`, "m"));
+    });
+
+    it("escapa listas numeradas com a barra antes da pontuação, não do dígito", () => {
+        enviar(url);
+        responder({ description: "Lista\n1) Primeiro\n10. Décimo" });
+        importar();
+        const md = ler(nota);
+        assert.match(md, /^1\\\) Primeiro$/m);
+        assert.match(md, /^10\\\. Décimo$/m);
+        assert.doesNotMatch(md, /^\\\d/m);
     });
 });
