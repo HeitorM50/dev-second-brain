@@ -18,3 +18,11 @@ criar_automacao "brain-revisao-propor" "0 20 * * *" \
 # 2) Aplica, a cada 15 minutos. Determinístico (sem IA, custo de cota zero): o próprio precheck
 #    grava as notas aprovadas e termina com exit 1, então o agente nunca chega a rodar.
 criar_automacao "brain-revisao-aplicar" "*/15 * * * *" "$BRAIN revisar aplicar; exit 1" -
+
+# 3) Decide, às 08:45 e às 20:45 (depois do propor das 20:00 e da triagem da importação
+#    das 20:15). Desde 2026-12-22 o Heitor não revisa a fila: o agente revisor (sonnet,
+#    sem tools) aprova ou descarta cada proposta via `brain revisar decidir`, e cada
+#    decisão fica com o motivo em .brain/revisao-agente.log. Sem proposta pendente, o
+#    precheck para no `fila` e nenhum modelo roda.
+criar_automacao "brain-revisao-agente" "45 8,20 * * *" \
+    "$BRAIN revisar fila >/dev/null && $(shell_cmd "$REPO_DIR/scripts/agente-headless.sh") revisor; exit 1" -

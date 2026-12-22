@@ -7,8 +7,9 @@ import {
     type AcoesPorId,
     type ResultadoAplicar,
 } from "../../vault/revisao.js";
+import { aplicarDecisoesDoAgente, contextoRevisorTexto, slugsComPendentes } from "../../vault/revisao-agente.js";
 
-export const description = "Revisão do log: propõe decisões/aprendizados e aplica o que o Heitor aprovou.";
+export const description = "Revisão do log: propõe decisões/aprendizados; o agente revisor aprova ou descarta.";
 
 function printUsage(stream: NodeJS.WriteStream): void {
     stream.write(
@@ -20,6 +21,9 @@ function printUsage(stream: NodeJS.WriteStream): void {
             "  brain revisar aplicar                grava as propostas marcadas [x] e descarta as [-] / ~~riscadas~~",
             "  brain revisar aprovar <id…>          o mesmo que marcar [x] e aplicar",
             "  brain revisar descartar <id…>        o mesmo que marcar [-] e aplicar",
+            "  brain revisar fila                   slugs com propostas esperando o agente revisor (exit 1 se nenhum)",
+            "  brain revisar fila <slug>            JSON das propostas pendentes, para o agente revisor",
+            "  brain revisar decidir <slug>         lê do stdin [{ id, acao: aprovar|descartar, motivo }] e aplica",
             "",
         ].join("\n"),
     );
@@ -121,6 +125,40 @@ export async function run(args: string[]): Promise<number> {
         case "aprovar":
         case "descartar":
             return aplicarPorIds(resto, sub);
+
+        case "fila": {
+            const [slug] = resto;
+            if (slug === undefined) {
+                const slugs = slugsComPendentes();
+                for (const s of slugs) process.stdout.write(`${s}\n`);
+                return slugs.length > 0 ? 0 : 1;
+            }
+            process.stdout.write(`${contextoRevisorTexto(slug)}\n`);
+            return 0;
+        }
+
+        case "decidir": {
+            const [slug] = resto;
+            if (slug === undefined) {
+                printUsage(process.stderr);
+                return 2;
+            }
+            let bruto: unknown;
+            try {
+                bruto = JSON.parse(await readStdin());
+            } catch {
+                process.stderr.write("O stdin não é um JSON válido.\n");
+                return 1;
+            }
+            const resultado = aplicarDecisoesDoAgente(slug, bruto);
+            for (const motivo of resultado.ignoradas) {
+                process.stderr.write(`[ignorada] ${motivo}\n`);
+            }
+            if (resultado.semDecisao > 0) {
+                process.stdout.write(`${resultado.semDecisao} proposta(s) sem decisão continuam na fila.\n`);
+            }
+            return reportar(resultado);
+        }
 
         default:
             process.stderr.write(`Subcomando desconhecido: "${sub}".\n`);

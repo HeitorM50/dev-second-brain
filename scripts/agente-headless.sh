@@ -13,12 +13,12 @@
 # O agente não executa comando nenhum: não há heredoc para o filtro de
 # permissões barrar, nem risco de ele mexer onde não deve.
 #
-# Uso: agente-headless.sh revisao|roadmap|sugestoes|wiki
+# Uso: agente-headless.sh revisao|revisor|roadmap|sugestoes|wiki
 #      agente-headless.sh <tarefa> --seco <slug>   (teste: força o projeto e
 #                                                   imprime o resultado sem salvar)
 set -uo pipefail
 
-tarefa=${1:?"uso: agente-headless.sh revisao|roadmap|sugestoes|wiki [--seco <slug>]"}
+tarefa=${1:?"uso: agente-headless.sh revisao|revisor|roadmap|sugestoes|wiki [--seco <slug>]"}
 seco=""
 [ "${2:-}" = "--seco" ] && seco=${3:?"--seco precisa de um slug"}
 
@@ -44,6 +44,28 @@ Uma proposta por decisão ou aprendizado; nunca um resumo do dia. Ignore mudanç
 (renomear, formatar, ajustar texto, rodar testes) e tudo o que já aparece em "Notas que já existem".
 Responda APENAS com um array JSON (pode ser [] se nada valer nota), no formato:
 [{"tipo": "decisao" ou "aprendizado", "titulo": "título curto", "conteudo": "markdown", "porque": "uma frase"}]'
+        ;;
+    revisor)
+        # Decide no lugar do Heitor (ele não revisa a fila à mão, desde 2026-12-22).
+        # Modelo diferente do que propôs, para não aprovar o próprio texto por inércia.
+        listar=(revisar fila); contexto=(revisar fila); salvar=(revisar decidir)
+        modelo=sonnet; formato=json
+        instrucao='Você é o REVISOR do segundo cérebro do Heitor. Outro agente propôs as notas em
+"propostas"; decida, para cada uma, se ela entra no vault. O Heitor não revisa: sua decisão é final.
+APROVE só o que for, ao mesmo tempo:
+- uma decisão de verdade (escolha entre alternativas, com porquê) ou um aprendizado não óbvio;
+- entendível sozinho, sem a conversa ou o log de onde veio;
+- útil para alguém que volte ao projeto daqui a meses;
+- novo: não repete uma nota de "notasExistentes", nem o texto de "parecidaCom", nem outra proposta da lista.
+DESCARTE:
+- duplicata. Quando duas propostas da lista dizem a mesma coisa, aprove a mais completa e descarte a outra;
+- mudança trivial (renomear, formatar, ajustar texto, rodar testes) ou changelog ("o que foi feito");
+- explicação genérica que qualquer documentação daria;
+- dado pessoal sensível (saúde, finanças, documentos, senhas, chaves de API).
+"parecidaCom" é só uma pista da busca: leia o texto e julgue se é mesmo a mesma coisa.
+Na dúvida, descarte: a fonte bruta (log ou conversa importada) continua guardada, nada se perde.
+Responda APENAS com um array JSON com UMA entrada para CADA proposta, no formato:
+[{"id": "id exato recebido", "acao": "aprovar" ou "descartar", "motivo": "uma frase"}]'
         ;;
     roadmap)
         listar=(ritual precisa-roadmap); contexto=(ritual contexto); salvar=(ritual salvar-roadmap)

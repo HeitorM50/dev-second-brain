@@ -2,7 +2,8 @@
 //
 // O log (`projetos/<slug>/log/AAAA-MM-DD.md`) é rascunho. Um agente LÊ o log novo e PROPÕE
 // decisões e aprendizados; as propostas viram checkboxes em `revisao-pendente.md`. Só o
-// que o Heitor aprova (`[x]`) vira nota permanente. Nada entra no acervo sem aprovação.
+// que for aprovado (`[x]`) vira nota permanente. Desde 2026-12-22 quem aprova é o agente
+// revisor (`revisao-agente.ts`), não o Heitor; marcar à mão continua funcionando.
 //
 // Estado em disco (tudo dentro do vault):
 //   - `.brain/revisao.json`        cursor por projeto: até onde o log já foi revisado
@@ -660,6 +661,17 @@ function gravarNota(proposta: Proposta): string | null {
     };
     const salva = saveNote(proposta.slug, config, proposta.titulo, corpoDaNota(proposta));
     return "error" in salva ? salva.error : null;
+}
+
+/** Propostas ainda sem marca na fila, com o detalhe completo (entrada do agente revisor). */
+export function listarPropostasPendentes(): Proposta[] {
+    if (!existsSync(pendentePath())) {
+        return [];
+    }
+    return classificarLinhas(lerPendente())
+        .filter((linha) => linha.marca === "pendente")
+        .map((linha) => lerProposta(linha.id))
+        .filter((proposta): proposta is Proposta => proposta !== null);
 }
 
 export type AcoesPorId = Map<string, "aprovar" | "descartar">;

@@ -1,9 +1,9 @@
 # Guia: importar conversas do ChatGPT e do Claude
 
-O que você já decidiu conversando com o ChatGPT ou com o Claude fica preso lá. Este fluxo traz essas decisões para o segundo cérebro **sem encher o vault de ruído**: nada vira nota sem passar pela sua revisão.
+O que você já decidiu conversando com o ChatGPT ou com o Claude fica preso lá. Este fluxo traz essas decisões para o segundo cérebro **sem encher o vault de ruído** e sem trabalho seu: dois agentes peneiram (um propõe, outro revisa) e só o que passa nos dois vira nota.
 
 ```
-export (.zip)  →  raw/ (bruto, fora da busca)  →  triagem (haiku)  →  revisao-pendente.md  →  [x] → nota
+export (.zip)  →  raw/ (bruto, fora da busca)  →  triagem (haiku)  →  revisor (sonnet)  →  nota
 ```
 
 ## Antes da primeira importação: tirar `raw/` do Dropbox
@@ -46,9 +46,11 @@ scripts/importar-headless.sh --max 10         # de verdade: cria as propostas
 
 Cada conversa é uma chamada ao haiku (~20 s). Um export com centenas de conversas é processado em rodadas: rode de novo até `brain importar status` mostrar 0 pendentes. O log fica em `~/.local/state/second-brain/agentes.log`.
 
-## 4. Revisar
+## 4. Revisão (automática)
 
-As propostas aparecem em `revisao-pendente.md` (e no painel), cada uma com o rodapé dizendo de qual conversa veio. Marque `[x]` no que vale e aplique como nas outras revisões. O que é sobre você, e não sobre um projeto, vai para o projeto `pessoal`.
+Você não revisa nada. As propostas entram em `revisao-pendente.md`, cada uma com o rodapé dizendo de qual conversa veio, e o **agente revisor** (sonnet, sem tools) decide às 08:45 e às 20:45: aprova o que é decisão ou aprendizado de verdade e descarta duplicata, trivialidade, explicação genérica e dado sensível. Cada decisão fica com o motivo em `.brain/revisao-agente.log`. O que é sobre você, e não sobre um projeto, vai para o projeto `pessoal`.
+
+A triagem também é automática: a automação `brain-importar` roda às 20:15 e tria até 10 conversas por dia. Depois de importar um export, não precisa fazer mais nada.
 
 ## O que a triagem garante
 

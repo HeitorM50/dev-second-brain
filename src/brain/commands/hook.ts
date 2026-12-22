@@ -157,7 +157,8 @@ function montarContexto(project: Project): string | null {
         partes.push(
             [
                 "## Propostas pendentes de revisão",
-                "Mencione ao Heitor que há propostas aguardando aprovação neste projeto.",
+                "O agente revisor decide estas propostas sozinho (08:45 e 20:45). NÃO peça ao Heitor para "
+                    + "revisá-las nem as liste como tarefa dele; elas servem só para você não propor de novo o que já está na fila.",
                 "",
                 pendentes,
             ].join("\n"),
