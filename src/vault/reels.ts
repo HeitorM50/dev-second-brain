@@ -23,8 +23,22 @@ type Tentativas = {
 type Etapa = Tentativas & { status: "ok" | "pendente" | "falhou" };
 type Avaliacao = Etapa & {
     veredito?: "aplicar" | "guardar" | "descartar";
-    destino?: "front-supremo" | "setup" | "nenhum";
+    destino?: "front-supremo" | "setup" | "projeto" | "nenhum";
+    /** Slug do projeto, só com destino "projeto". */
+    projeto?: string;
     arquivoProposta?: string;
+};
+
+/** O que a lateral mostra de um Reel avaliado (texto puro, sem escape de Markdown). */
+export type CardReel = {
+    titulo: string;
+    oQueDiz: string;
+    motivo: string;
+    oQueMudar: string;
+    onde: string;
+    arquivos: { caminho: string; o_que_muda: string }[];
+    passos: string[];
+    risco: string;
 };
 
 type Registro = Tentativas & {
@@ -33,6 +47,7 @@ type Registro = Tentativas & {
     legenda: "ok" | "pendente" | "indisponivel";
     analise?: Etapa;
     avaliacao?: Avaliacao;
+    card?: CardReel;
     importadoEm: string;
 };
 
@@ -211,12 +226,13 @@ function etapaValida(item: Etapa): boolean {
 
 function avaliacaoValida(item: Avaliacao): boolean {
     if (!etapaValida(item)) return false;
-    const { veredito, destino, arquivoProposta } = item;
+    const { veredito, destino, projeto, arquivoProposta } = item;
+    if ((destino === "projeto") !== (typeof projeto === "string" && projeto.length > 0)) return false;
     if (item.status !== "ok") {
         return veredito === undefined && destino === undefined && arquivoProposta === undefined;
     }
     if (veredito === "aplicar") {
-        return (destino === "front-supremo" || destino === "setup")
+        return (destino === "front-supremo" || destino === "setup" || destino === "projeto")
             && typeof arquivoProposta === "string" && arquivoProposta.length > 0;
     }
     return (veredito === "guardar" || veredito === "descartar")

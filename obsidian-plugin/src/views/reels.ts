@@ -1,42 +1,60 @@
-// Lateral "Reels": as propostas que os Reels geraram, no mesmo visual do To-do.
+// Lateral "Reels": um card por Reel que chegou, vindo de `brain reels cards --json`.
 //
-// Duas listas, vindas de `brain reels propostas listar --json`:
-// - Setup: linhas de reels/propostas.md. Checkbox = "já apliquei"; lixeira = descartar.
-//   O botão de copiar monta o pedido para colar numa sessão do Claude, que é quem aplica.
-// - Front-supremo: itens que a avaliação criou na inbox do laboratório. Só leitura aqui:
-//   quem decide é o /front-consolidar, dentro do laboratório.
+// - Proposta: o que o Reel diz, onde entra, o que fazer, e os botões Implementar e Descartar.
+// - Guardados: também têm "Implementar mesmo assim", que pergunta em qual projeto.
+// - Na fila, guardados e descartados: uma linha com o motivo, para nenhum Reel sumir calado.
 //
-// Reutiliza as classes `brain-todo-*` para ficar igual ao To-do sem duplicar CSS.
-import { ItemView, Notice, setIcon, type WorkspaceLeaf } from "obsidian";
+// Implementar abre um Claude no Orca, num worktree do projeto certo (`brain reels implementar`).
+// Todo texto daqui veio de um Reel ou de um modelo: entra só por setText, nunca como HTML.
+import { ItemView, Modal, Notice, setIcon, type WorkspaceLeaf } from "obsidian";
 import type BrainPainel from "../main";
 
 export const TIPO_VIEW_REELS = "brain-reels";
 
 const DEBOUNCE_MODIFICACAO_MS = 400;
-// A inbox do front-supremo fica fora do vault: o Obsidian não avisa quando ela muda.
+// O estado fica em .brain/, que o Obsidian não observa.
 const RECARGA_PERIODICA_MS = 5 * 60_000;
 
-type PropostaSetup = { id: string; tipo: string; titulo: string; porque: string; nota: string | null };
-type PropostaFront = { arquivo: string; titulo: string; tipo: string; nota: string | null };
-type RespostaPropostas = { setup: PropostaSetup[]; front: PropostaFront[] };
+type Conteudo = {
+    titulo: string; oQueDiz: string; motivo: string; oQueMudar: string; onde: string;
+    arquivos: { caminho: string; o_que_muda: string }[]; passos: string[]; risco: string;
+};
+type Card = {
+    codigo: string; nota: string; url: string; titulo: string;
+    etapa: "fila" | "falhou" | "aplicar" | "guardar" | "descartar";
+    situacao: string; destino: string; conteudo: Conteudo | null; implementando: boolean;
+};
+type Destino = { id: string; nome: string };
 
-function extrairMensagemErro(erro: unknown): string {
+const SECOES: [string, (c: Card) => boolean][] = [
+    ["Em andamento", c => c.implementando],
+    ["Para decidir", c => c.etapa === "aplicar" && !c.implementando],
+    ["Na fila", c => c.etapa === "fila" || c.etapa === "falhou"],
+    ["Guardados", c => c.etapa === "guardar" && !c.implementando],
+    ["Descartados pelo agente", c => c.etapa === "descartar"],
+];
+
+const NOME_DESTINO: Record<string, string> = { setup: "seu ambiente (~/.claude)" };
+
+function mensagem(erro: unknown): string {
     return erro instanceof Error ? erro.message : String(erro);
 }
 
-/** Texto para colar numa sessão: o Claude acha os detalhes no bloco de avaliação da nota. */
-export function montarPedido(p: PropostaSetup): string {
-    const onde = p.nota ? ` Os detalhes estão no bloco "Avaliação" de ~/second-brain/${p.nota}.` : "";
-    return `Aplica a proposta do Reel (${p.tipo}): ${p.titulo}. Por quê: ${p.porque}.${onde} `
-        + `Mostra o diff antes de aplicar. Depois, marca a proposta ${p.id} como concluída com `
-        + `\`brain reels propostas concluir --id ${p.id}\`.`;
+/** Escreve o texto trocando só os trechos entre crases por <code>. Nada mais é interpretado. */
+function textoComCodigo(el: HTMLElement, texto: string): void {
+    texto.split(/`([^`]+)`/).forEach((parte, i) => {
+        if (i % 2 === 1) el.createEl("code", { text: parte });
+        else if (parte) el.appendText(parte);
+    });
 }
 
 export class ViewReels extends ItemView {
-    private dados: RespostaPropostas = { setup: [], front: [] };
+    private cards: Card[] = [];
+    private destinos: Destino[] = [];
     private erro: string | null = null;
-    private carregando = false;
-    private ocupado = false;
+    private carregou = false;
+    /** Códigos com um comando rodando: os botões do card ficam travados. */
+    private readonly ocupados = new Set<string>();
     private requisicaoAtual = 0;
     private timerDebounce: ReturnType<typeof setTimeout> | null = null;
     private btnAtualizar!: HTMLButtonElement;
@@ -65,25 +83,26 @@ export class ViewReels extends ItemView {
         raiz.addClass("brain-todo-view", "brain-reels-view");
 
         const cabecalho = raiz.createDiv({ cls: "brain-todo-cabecalho" });
-        cabecalho.createEl("span", { text: "Propostas dos Reels", cls: "brain-todo-titulo" });
+        cabecalho.createEl("span", { text: "Reels", cls: "brain-todo-titulo" });
         this.btnAtualizar = cabecalho.createEl("button", {
             cls: "clickable-icon brain-todo-btn-atualizar",
-            attr: { type: "button", "aria-label": "Atualizar propostas" },
+            attr: { type: "button", "aria-label": "Atualizar Reels" },
         });
         setIcon(this.btnAtualizar, "refresh-cw");
         this.btnAtualizar.addEventListener("click", () => void this.carregar());
 
-        this.caixaErro = raiz.createDiv({ cls: "brain-todo-erro is-hidden" });
+        this.caixaErro = raiz.createDiv({ cls: "brain-todo-erro is-hidden", attr: { role: "alert" } });
         this.containerLista = raiz.createDiv({ cls: "brain-todo-lista" });
 
-        // Recarrega quando o motor (ou o Heitor) mexe nas propostas ou numa nota de Reel.
-        this.registerEvent(
-            this.app.vault.on("modify", (arquivo) => {
-                if (arquivo.path.startsWith("reels/")) this.agendarAtualizacao();
-            }),
-        );
+        // A avaliação sempre escreve na nota do Reel; um Reel novo cria a nota.
+        const aoMudar = (arquivo: { path: string }): void => {
+            if (arquivo.path.startsWith("reels/")) this.agendarAtualizacao();
+        };
+        this.registerEvent(this.app.vault.on("modify", aoMudar));
+        this.registerEvent(this.app.vault.on("create", aoMudar));
         this.registerInterval(window.setInterval(() => void this.carregar(), RECARGA_PERIODICA_MS));
 
+        this.renderizar();
         await this.carregar();
     }
 
@@ -102,141 +121,198 @@ export class ViewReels extends ItemView {
 
     private async carregar(): Promise<void> {
         const idReq = ++this.requisicaoAtual;
-        this.carregando = true;
         this.btnAtualizar.toggleClass("brain-todo-girando", true);
         try {
-            const resposta = await this.plugin.brainJson<RespostaPropostas>(["reels", "propostas", "listar", "--json"]);
+            const { cards, destinos } = await this.plugin.brainJson<{ cards: Card[]; destinos: Destino[] }>(["reels", "cards", "--json"]);
             if (idReq !== this.requisicaoAtual) return; // chegou uma resposta mais nova
-            this.dados = {
-                setup: Array.isArray(resposta.setup) ? resposta.setup : [],
-                front: Array.isArray(resposta.front) ? resposta.front : [],
-            };
+            this.cards = Array.isArray(cards) ? cards : [];
+            this.destinos = Array.isArray(destinos) ? destinos : [];
             this.erro = null;
         } catch (erro) {
             if (idReq !== this.requisicaoAtual) return;
-            this.erro = `Não consegui carregar as propostas: ${extrairMensagemErro(erro)}`;
-        } finally {
-            if (idReq === this.requisicaoAtual) {
-                this.carregando = false;
-                this.btnAtualizar.toggleClass("brain-todo-girando", false);
-                this.renderizar();
-            }
+            this.erro = `Não consegui carregar os Reels: ${mensagem(erro)}`;
         }
+        this.carregou = true;
+        this.btnAtualizar.toggleClass("brain-todo-girando", false);
+        this.renderizar();
     }
 
-    private async marcar(p: PropostaSetup, acao: "concluir" | "descartar", checkbox?: HTMLInputElement): Promise<void> {
-        if (this.ocupado) {
-            if (checkbox) checkbox.checked = false;
-            return;
-        }
-        this.ocupado = true;
+    /** Roda um comando para o card, com os botões travados até a lista voltar atualizada. */
+    private async agir(card: Card, args: string[], feito: string): Promise<void> {
+        if (this.ocupados.has(card.codigo)) return;
+        this.ocupados.add(card.codigo);
+        this.renderizar();
         try {
-            await this.plugin.brainJson(["reels", "propostas", acao, "--id", p.id, "--json"]);
+            await this.plugin.brainJson(
+                ["reels", ...args, "--json"],
+                { env: { BRAIN_ORCA_BIN: this.plugin.config.orcaBin }, timeoutMs: 180_000 },
+            );
+            new Notice(feito);
             await this.carregar();
         } catch (erro) {
-            if (checkbox) checkbox.checked = false;
-            this.erro = `Não consegui ${acao} a proposta: ${extrairMensagemErro(erro)}`;
-            this.renderizarErro();
+            this.erro = mensagem(erro);
         } finally {
-            this.ocupado = false;
+            this.ocupados.delete(card.codigo);
+            this.renderizar();
         }
     }
 
-    private abrirNota(nota: string | null): void {
-        if (!nota) {
-            new Notice("Essa proposta não tem nota de Reel ligada.");
-            return;
-        }
-        void this.app.workspace.openLinkText(nota, "", false);
+    private confirmarImplementar(card: Card): void {
+        const modal = new Modal(this.app);
+        const setup = card.destino === "setup";
+        modal.titleEl.setText("Implementar no Orca");
+        modal.contentEl.createEl("p", { text: card.titulo });
+        modal.contentEl.createEl("p", {
+            text: setup
+                ? "Abre um Claude na sua pasta pessoal. Aqui não há worktree para isolar: ele recebe a ordem de mostrar o diff e esperar seu ok."
+                : `Cria um worktree em ${card.destino} e abre um Claude com esta proposta. Ele recebe a ordem de não commitar: você revisa o diff.`,
+        });
+        const botoes = modal.contentEl.createDiv({ cls: "brain-fila-modal-botoes" });
+        botoes.createEl("button", { text: "Cancelar" }).addEventListener("click", () => modal.close());
+        const confirmar = botoes.createEl("button", { cls: "mod-cta", text: setup ? "Abrir sessão" : "Criar worktree" });
+        confirmar.addEventListener("click", () => {
+            modal.close();
+            void this.agir(card, ["implementar", card.codigo], "Sessão aberta no Orca.");
+        });
+        modal.open();
     }
 
-    private renderizarErro(): void {
-        this.caixaErro.empty();
-        this.caixaErro.toggleClass("is-hidden", !this.erro);
-        if (this.erro) this.caixaErro.setText(this.erro);
+    /** Guardado não tem destino nem passos: ele escolhe o projeto e a sessão começa por um plano. */
+    private confirmarGuardado(card: Card): void {
+        const modal = new Modal(this.app);
+        modal.titleEl.setText("Implementar mesmo assim");
+        modal.contentEl.createEl("p", { text: card.titulo });
+        const campo = modal.contentEl.createEl("label", { cls: "brain-reels-campo" });
+        campo.createSpan({ text: "Em qual projeto?" });
+        const select = campo.createEl("select", { cls: "dropdown" });
+        select.createEl("option", { text: "Escolha…", attr: { value: "" } });
+        for (const d of this.destinos) select.createEl("option", { text: d.nome, attr: { value: d.id } });
+        const aviso = modal.contentEl.createEl("p");
+        const botoes = modal.contentEl.createDiv({ cls: "brain-fila-modal-botoes" });
+        botoes.createEl("button", { text: "Cancelar" }).addEventListener("click", () => modal.close());
+        const confirmar = botoes.createEl("button", { cls: "mod-cta" });
+        const atualizar = (): void => {
+            const setup = select.value === "setup";
+            confirmar.disabled = !select.value;
+            confirmar.setText(setup ? "Abrir sessão" : "Criar worktree");
+            aviso.setText(`${setup
+                ? "Abre um Claude na sua pasta pessoal, sem worktree para isolar."
+                : "Cria um worktree e abre um Claude no projeto."
+            } O agente não definiu onde esta ideia entra: a sessão recebe a ordem de mostrar um plano e esperar seu ok.`);
+        };
+        select.addEventListener("change", atualizar);
+        atualizar();
+        confirmar.addEventListener("click", () => {
+            modal.close();
+            void this.agir(card, ["implementar", card.codigo, "--em", select.value], "Sessão aberta no Orca.");
+        });
+        modal.open();
     }
 
     private renderizar(): void {
-        this.renderizarErro();
+        this.caixaErro.toggleClass("is-hidden", !this.erro);
+        this.caixaErro.setText(this.erro ?? "");
+        // Redesenhar não pode fechar o que está aberto nem perder a posição da rolagem.
+        const rolagem = this.containerLista.scrollTop;
+        const abertos = new Set(
+            Array.from(this.containerLista.querySelectorAll<HTMLElement>("details[open]")).map(d => d.dataset.codigo),
+        );
         this.containerLista.empty();
-        const { setup, front } = this.dados;
 
-        if (setup.length === 0 && front.length === 0) {
-            if (!this.erro) {
-                this.containerLista.createDiv({
-                    cls: "brain-todo-vazio",
-                    text: this.carregando ? "Carregando propostas..." : "Nenhuma proposta dos Reels por enquanto.",
-                });
-            }
+        if (this.cards.length === 0) {
+            if (this.erro) return;
+            this.containerLista.createDiv({
+                cls: "brain-todo-vazio",
+                text: this.carregou ? "Nenhum Reel por aqui. Compartilhe um pelo atalho do iPhone." : "Carregando Reels…",
+            });
             return;
         }
-
-        if (setup.length > 0) {
-            const lista = this.secao(`Setup (${setup.length})`);
-            for (const p of setup) this.itemSetup(lista, p);
+        for (const [titulo, filtro] of SECOES) {
+            const cards = this.cards.filter(filtro);
+            if (cards.length === 0) continue;
+            const secao = this.containerLista.createDiv({ cls: "brain-todo-grupo" });
+            secao.createDiv({ cls: "brain-todo-grupo-cabecalho", text: `${titulo} (${cards.length})` });
+            for (const card of cards) {
+                if (card.etapa === "aplicar" || card.implementando) this.cardProposta(secao, card, abertos.has(card.codigo));
+                else this.cardCompacto(secao, card);
+            }
         }
-        if (front.length > 0) {
-            const lista = this.secao(`Front-supremo · /front-consolidar (${front.length})`);
-            for (const p of front) this.itemFront(lista, p);
+        this.containerLista.scrollTop = rolagem;
+    }
+
+    private titulo(pai: HTMLElement, card: Card): void {
+        const botao = pai.createEl("button", { cls: "brain-reels-titulo", attr: { type: "button", title: "Abrir a nota do Reel" } });
+        botao.setText(card.titulo);
+        botao.addEventListener("click", () => void this.app.workspace.openLinkText(card.nota, "", false));
+    }
+
+    private botao(pai: HTMLElement, card: Card, texto: string, acao: () => void, cls = ""): void {
+        const botao = pai.createEl("button", { cls, text: texto, attr: { type: "button" } });
+        botao.disabled = this.ocupados.has(card.codigo);
+        botao.addEventListener("click", acao);
+    }
+
+    private cardProposta(pai: HTMLElement, card: Card, aberto: boolean): void {
+        const el = pai.createDiv({ cls: "brain-reels-card" });
+        const c = card.conteudo;
+        this.titulo(el, card);
+        if (c?.oQueDiz) el.createEl("p", { text: c.oQueDiz });
+
+        const onde = el.createDiv({ cls: "brain-reels-onde" });
+        onde.createSpan({ cls: "brain-reels-rotulo", text: "Onde" });
+        onde.createEl("strong", { text: NOME_DESTINO[card.destino] ?? card.destino });
+
+        if (c && card.etapa === "guardar") {
+            textoComCodigo(el.createEl("p"), "Estava guardado. O plano está na sessão do Orca, esperando seu ok.");
+        } else if (c) {
+            const detalhes = el.createEl("details", { attr: { "data-codigo": card.codigo } });
+            detalhes.open = aberto;
+            detalhes.createEl("summary", { text: "O que fazer" });
+            if (c.arquivos.length === 0 && c.onde) detalhes.createEl("p", { text: c.onde });
+            for (const a of c.arquivos) {
+                const linha = detalhes.createDiv({ cls: "brain-reels-arquivo" });
+                linha.createEl("code", { text: a.caminho });
+                textoComCodigo(linha.createDiv(), a.o_que_muda);
+            }
+            const passos = detalhes.createEl("ol");
+            for (const passo of c.passos) textoComCodigo(passos.createEl("li"), passo);
+            textoComCodigo(detalhes.createEl("p"), `Por quê: ${c.motivo}`);
+            if (c.risco) textoComCodigo(detalhes.createEl("p"), `Risco: ${c.risco}`);
         }
+
+        const acoes = el.createDiv({ cls: "brain-reels-acoes" });
+        if (card.implementando) {
+            this.botao(acoes, card, "Concluir", () => void this.agir(card, ["decidir", card.codigo, "concluir"], "Reel concluído."), "mod-cta");
+        } else {
+            const texto = this.ocupados.has(card.codigo) ? "Aguarde…" : "Implementar";
+            this.botao(acoes, card, texto, () => this.confirmarImplementar(card), "mod-cta");
+        }
+        this.botao(acoes, card, "Descartar", () => this.dispensar(card));
     }
 
-    private secao(titulo: string): HTMLUListElement {
-        const secao = this.containerLista.createDiv({ cls: "brain-todo-grupo" });
-        secao.createDiv({ cls: "brain-todo-grupo-cabecalho", text: titulo });
-        return secao.createEl("ul", { cls: "brain-todo-itens" });
+    private dispensar(card: Card): void {
+        void this.agir(card, ["decidir", card.codigo, "dispensar"], "Reel tirado da lista. A nota continua no vault.");
     }
 
-    /** Título clicável (abre a nota do Reel) e a linha de metadados. Texto externo: só setText. */
-    private corpo(li: HTMLLIElement, titulo: string, tipo: string, detalhe: string, nota: string | null): void {
-        const corpo = li.createDiv({ cls: "brain-todo-item-corpo" });
-        const textoEl = corpo.createDiv({ cls: "brain-todo-item-texto brain-reels-titulo" });
-        textoEl.setText(titulo);
-        textoEl.setAttr("title", nota ? "Abrir a nota do Reel" : "");
-        textoEl.addEventListener("click", () => this.abrirNota(nota));
-
-        const meta = corpo.createDiv({ cls: "brain-todo-item-meta" });
-        if (tipo) meta.createSpan({ cls: "brain-reels-tipo", text: tipo });
-        if (detalhe) meta.createSpan({ text: detalhe });
-    }
-
-    private itemSetup(lista: HTMLUListElement, p: PropostaSetup): void {
-        const li = lista.createEl("li", { cls: "brain-todo-item" });
-        const checkbox = li.createEl("input", {
-            cls: "task-list-item-checkbox brain-todo-checkbox",
-            attr: { type: "checkbox", "aria-label": `Marcar como aplicada: ${p.titulo}` },
+    private cardCompacto(pai: HTMLElement, card: Card): void {
+        const el = pai.createDiv({ cls: "brain-reels-linha" });
+        const corpo = el.createDiv({ cls: "brain-reels-linha-corpo" });
+        this.titulo(corpo, card);
+        const detalhe = card.situacao || card.conteudo?.motivo;
+        if (detalhe) textoComCodigo(corpo.createEl("p"), detalhe);
+        if (card.etapa === "guardar" && card.conteudo) {
+            const acoes = corpo.createDiv({ cls: "brain-reels-acoes" });
+            const texto = this.ocupados.has(card.codigo) ? "Aguarde…" : "Implementar mesmo assim";
+            this.botao(acoes, card, texto, () => this.confirmarGuardado(card));
+        }
+        // Na fila ainda não há o que dispensar: a avaliação vai rodar de qualquer jeito.
+        if (card.etapa === "fila") return;
+        const tirar = el.createEl("button", {
+            cls: "clickable-icon", attr: { type: "button", "aria-label": `Tirar da lista: ${card.titulo}` },
         });
-        checkbox.addEventListener("change", () => {
-            if (checkbox.checked) void this.marcar(p, "concluir", checkbox);
-        });
-
-        this.corpo(li, p.titulo, p.tipo, p.porque, p.nota);
-
-        const btnCopiar = li.createEl("button", {
-            cls: "clickable-icon brain-reels-btn",
-            attr: { type: "button", "aria-label": "Copiar pedido para aplicar numa sessão" },
-        });
-        setIcon(btnCopiar, "copy");
-        btnCopiar.addEventListener("click", () => {
-            void navigator.clipboard.writeText(montarPedido(p)).then(
-                () => new Notice("Pedido copiado: cole numa sessão do Claude."),
-                () => new Notice("Não consegui copiar."),
-            );
-        });
-
-        const btnDescartar = li.createEl("button", {
-            cls: "clickable-icon brain-todo-btn-remover",
-            attr: { type: "button", "aria-label": `Descartar: ${p.titulo}` },
-        });
-        setIcon(btnDescartar, "trash-2");
-        btnDescartar.addEventListener("click", () => void this.marcar(p, "descartar"));
-    }
-
-    private itemFront(lista: HTMLUListElement, p: PropostaFront): void {
-        const li = lista.createEl("li", { cls: "brain-todo-item" });
-        const icone = li.createSpan({ cls: "brain-reels-icone-front" });
-        setIcon(icone, "palette");
-        this.corpo(li, p.titulo, p.tipo, "na inbox do laboratório", p.nota);
+        tirar.disabled = this.ocupados.has(card.codigo);
+        setIcon(tirar, "x");
+        tirar.addEventListener("click", () => this.dispensar(card));
     }
 }
 
@@ -252,7 +328,7 @@ export function registrarReels(plugin: BrainPainel): void {
     plugin.registerView(TIPO_VIEW_REELS, (leaf) => new ViewReels(leaf, plugin));
     plugin.addCommand({
         id: "abrir-reels",
-        name: "Abrir propostas dos Reels",
+        name: "Abrir Reels",
         callback: () => void abrirViewReels(plugin),
     });
 }

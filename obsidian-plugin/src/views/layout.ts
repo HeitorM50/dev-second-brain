@@ -54,28 +54,31 @@ async function montarLayout(plugin: BrainPainel): Promise<void> {
 }
 
 /**
- * Migração única para quem já tinha o layout montado: a folha da Agenda vira a dos
- * Reels (mesmo lugar e tamanho) e a aba órfã do Calendar é fechada. Sem Agenda aberta,
- * os Reels entram embaixo do To-do.
+ * Migração única para quem já tinha o layout montado: os Reels entram embaixo do To-do,
+ * no lugar da Agenda, e a aba órfã do Calendar é fechada.
+ *
+ * A folha da Agenda é fechada, nunca reaproveitada: ao registrar uma view, o Obsidian
+ * remonta as folhas daquele tipo de forma assíncrona, com o estado antigo. Trocar o tipo
+ * da mesma folha durante a abertura perdia essa corrida e a Agenda voltava.
  */
 async function trocarAgendaPorReels(plugin: BrainPainel): Promise<void> {
     const { workspace } = plugin.app;
-    workspace.detachLeavesOfType(TIPO_CALENDARIO);
     if (workspace.getLeavesOfType(TIPO_VIEW_REELS).length === 0) {
-        const [folhaAgenda, ...outras] = workspace.getLeavesOfType(TIPO_VIEW_AGENDA);
-        for (const folha of outras) folha.detach();
-        const folhaTodo = workspace.getLeavesOfType(TIPO_VIEW_TODO)[0];
-        const destino = folhaAgenda
-            ?? (folhaTodo ? workspace.createLeafBySplit(folhaTodo, "horizontal") : workspace.getRightLeaf(true));
-        await destino?.setViewState({ type: TIPO_VIEW_REELS, active: true });
+        const vizinha = workspace.getLeavesOfType(TIPO_VIEW_TODO)[0];
+        const nova = vizinha ? workspace.createLeafBySplit(vizinha, "horizontal") : workspace.getRightLeaf(true);
+        await nova?.setViewState({ type: TIPO_VIEW_REELS, active: true });
     }
-    plugin.config.layoutReels = true;
+    // Só dá a migração por feita se a view existir mesmo; senão tenta na próxima abertura.
+    if (workspace.getLeavesOfType(TIPO_VIEW_REELS).length === 0) return;
+    workspace.detachLeavesOfType(TIPO_VIEW_AGENDA);
+    workspace.detachLeavesOfType(TIPO_CALENDARIO);
+    plugin.config.layoutReelsConferido = true;
     await plugin.salvarConfig();
 }
 
 export function registrarLayout(plugin: BrainPainel): void {
     plugin.app.workspace.onLayoutReady(() => {
-        if (plugin.config.layoutMontado && !plugin.config.layoutReels) void trocarAgendaPorReels(plugin);
+        if (plugin.config.layoutMontado && !plugin.config.layoutReelsConferido) void trocarAgendaPorReels(plugin);
     });
 
     // Primeira carga do plugin: monta o layout sozinho, uma vez só. Depois disso o usuário
@@ -84,7 +87,7 @@ export function registrarLayout(plugin: BrainPainel): void {
         if (plugin.config.layoutMontado || plugin.app.workspace.getLeavesOfType(TIPO_VIEW_TODO).length > 0) return;
         void montarLayout(plugin).then(async () => {
             plugin.config.layoutMontado = true;
-            plugin.config.layoutReels = true;
+            plugin.config.layoutReelsConferido = true;
             await plugin.salvarConfig();
         });
     });

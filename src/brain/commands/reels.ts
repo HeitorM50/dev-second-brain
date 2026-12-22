@@ -2,6 +2,7 @@
 // falham. Avisos por arquivo ficam na Saúde e só falhas do lote saem com erro.
 import { recordHealth } from "../../health.js";
 import { analisarReels } from "../../vault/reels-analise.js";
+import { decidirCard, implementarCard, listarCards, listarDestinos } from "../../vault/reels-cards.js";
 import { avaliarReels } from "../../vault/reels-avaliacao.js";
 import { listarPropostas, marcarProposta } from "../../vault/reels-propostas.js";
 import { importarReels } from "../../vault/reels.js";
@@ -32,16 +33,39 @@ function propostas(args: string[]): number {
     return 2;
 }
 
+/** `brain reels cards`, `decidir` e `implementar`: a lateral do Obsidian. */
+function cards(args: string[]): number {
+    const [comando, codigo, acao, ...sobra] = args.filter(a => a !== "--json");
+    let resposta: unknown;
+    if (comando === "cards" && !codigo) {
+        resposta = { cards: listarCards(), destinos: listarDestinos() };
+    } else if (comando === "implementar" && codigo && (!acao || (acao === "--em" && sobra.length === 1))) {
+        resposta = { ok: true, ...implementarCard(codigo, sobra[0]) };
+    } else if (comando === "decidir" && codigo && (acao === "concluir" || acao === "dispensar") && !sobra.length) {
+        decidirCard(codigo, acao);
+        resposta = { ok: true };
+    } else {
+        process.stderr.write("Uso: brain reels cards | implementar <codigo> [--em <destino>] | decidir <codigo> concluir|dispensar [--json]\n");
+        return 2;
+    }
+    process.stdout.write(`${JSON.stringify(resposta, null, args.includes("--json") ? 0 : 2)}\n`);
+    return 0;
+}
+
 export async function run(args: string[]): Promise<number> {
     const uso = "Uso: brain reels importar\n     brain reels analisar [--max N] (padrão: 2)\n"
         + "     brain reels avaliar [--max N] (padrão: 2)\n"
-        + "     brain reels propostas listar|concluir --id <id>|descartar --id <id> [--json]\n";
+        + "     brain reels propostas listar|concluir --id <id>|descartar --id <id> [--json]\n"
+        + "     brain reels cards | implementar <codigo> [--em <destino>] | decidir <codigo> concluir|dispensar [--json]\n";
     if (args.length === 0 || args.includes("--help") || args.includes("-h")) {
         process.stdout.write(uso);
         return 0;
     }
     if (args[0] === "propostas") {
         return propostas(args.slice(1));
+    }
+    if (["cards", "implementar", "decidir"].includes(args[0]!)) {
+        return cards(args);
     }
     const etapa = args[0] === "analisar" ? analisarReels : args[0] === "avaliar" ? avaliarReels : undefined;
     const max = args.length === 1 ? 2 : Number(args[2]);

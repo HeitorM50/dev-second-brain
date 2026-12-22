@@ -101,6 +101,13 @@ export function listarPropostas(): ListaPropostas {
     return { setup: lerSetup(), front: lerFront() };
 }
 
+/** Fecha a linha de reels/propostas.md ligada a um Reel, se houver uma aberta. */
+export function concluirDoReel(codigo: string, acao: "concluir" | "descartar"): void {
+    for (const p of lerSetup()) {
+        if (p.nota?.endsWith(`-${codigo}.md`)) marcarProposta(p.id, acao);
+    }
+}
+
 /** Marca a proposta `id` de reels/propostas.md como concluída (`[x]`) ou descartada (`[-]`). */
 export function marcarProposta(id: string, acao: "concluir" | "descartar"): void {
     if (!/^[0-9a-f]{8}$/.test(id)) throw new Error(`id inválido: ${id}`);

@@ -1,34 +1,126 @@
-/* Lateral "Reels": reaproveita o visual do To-do (todo.css); aqui só o que é novo. */
+/* Lateral "Reels": cabeçalho, lista e seções vêm do To-do (todo.css); aqui só os cards. */
 
-.brain-reels-titulo {
+.brain-reels-view p {
+    margin: 0;
+}
+
+.brain-reels-view .brain-todo-grupo {
+    gap: 8px;
+}
+
+.brain-reels-card {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px;
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--radius-m);
+    background: var(--background-primary);
+    font-size: var(--font-ui-small);
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+
+.brain-reels-view button.brain-reels-titulo {
+    all: unset;
     cursor: pointer;
+    font-size: var(--font-ui-small);
+    line-height: 1.35;
+    color: var(--text-normal);
+    overflow-wrap: anywhere;
 }
 
-.brain-reels-titulo:hover {
+.brain-reels-card > button.brain-reels-titulo {
+    font-size: var(--font-ui-medium);
+    font-weight: 600;
+}
+
+.brain-reels-view button.brain-reels-titulo:hover {
     color: var(--text-accent);
-    text-decoration: underline;
 }
 
-.brain-reels-tipo {
-    padding: 0 6px;
+.brain-reels-view button.brain-reels-titulo:focus-visible {
+    outline: 2px solid var(--interactive-accent);
+    outline-offset: 2px;
     border-radius: var(--radius-s);
-    background: var(--background-modifier-hover);
+}
+
+.brain-reels-onde {
+    display: flex;
+    gap: 6px;
+}
+
+.brain-reels-rotulo {
     color: var(--text-muted);
-    font-family: var(--font-monospace);
+}
+
+.brain-reels-card summary {
+    cursor: pointer;
+    color: var(--text-muted);
+}
+
+.brain-reels-card summary:hover {
+    color: var(--text-normal);
+}
+
+.brain-reels-card details[open] > summary {
+    margin-bottom: 8px;
+}
+
+.brain-reels-card details > * + * {
+    margin-top: 8px;
+}
+
+.brain-reels-card details p {
+    color: var(--text-muted);
+}
+
+.brain-reels-card ol {
+    margin-bottom: 0;
+    padding-inline-start: 20px;
+}
+
+.brain-reels-view code {
     font-size: var(--font-ui-smaller);
 }
 
-.brain-reels-btn,
-.brain-reels-icone-front {
-    flex-shrink: 0;
-    color: var(--text-faint);
+.brain-reels-acoes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
 }
 
-.brain-reels-icone-front {
-    margin-top: 2px;
-    display: inline-flex;
+.brain-reels-linha {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 4px;
 }
 
-.brain-reels-btn:hover {
-    color: var(--text-normal);
+.brain-reels-linha-corpo {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.brain-reels-linha p {
+    color: var(--text-muted);
+    font-size: var(--font-ui-smaller);
+    line-height: 1.4;
+}
+
+.brain-reels-linha .brain-reels-acoes {
+    margin-top: 6px;
+}
+
+.brain-reels-campo {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.brain-reels-campo select {
+    width: 100%;
 }
