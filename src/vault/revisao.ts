@@ -539,7 +539,21 @@ export type ResultadoPropor = {
  * `revisao-pendente.md`. Avança o cursor do projeto (também com lista vazia: "li e não
  * havia nada") e comita o vault.
  */
-export async function proporPropostas(slug: string, itens: ItemProposta[]): Promise<ResultadoPropor> {
+export type OpcoesPropor = {
+    /**
+     * `false` = não mexe no cursor da revisão de log. Para propostas que não vieram do
+     * log do projeto (ex.: conversas importadas): sem isso, um propor de outra origem
+     * consumiria o `visto` de um `contexto` da revisão em andamento e marcaria como
+     * revistos logs de que nenhuma proposta saiu.
+     */
+    avancarCursor?: boolean;
+};
+
+export async function proporPropostas(
+    slug: string,
+    itens: ItemProposta[],
+    opcoes: OpcoesPropor = {},
+): Promise<ResultadoPropor> {
     if (!isValidSlug(slug) || getProject(slug) === null) {
         throw new Error(`Projeto "${slug}" não encontrado.`);
     }
@@ -591,7 +605,7 @@ export async function proporPropostas(slug: string, itens: ItemProposta[]): Prom
         const registro = cursor[slug];
         const visto = registro?.visto;
         let cursorAvancou = false;
-        if (registro !== undefined) {
+        if (registro !== undefined && opcoes.avancarCursor !== false) {
             const atual: Posicao = { dia: registro.dia, entradas: registro.entradas };
             const novo = visto !== undefined && compararPosicoes(visto, atual) > 0 ? visto : atual;
             cursorAvancou = novo !== atual;

@@ -104,7 +104,7 @@ function normalizeInlineText(raw: string): string {
     return raw.replace(/\r?\n/g, " ").replace(/\s+/g, " ").trim();
 }
 
-function neutralizarDelimitadoresNaoConfiaveis(conteudo: string): string {
+export function neutralizarDelimitadoresNaoConfiaveis(conteudo: string): string {
     return conteudo
         .replace(/<\/dados_nao_confiaveis\s*>/gi, "&lt;/dados_nao_confiaveis&gt;")
         .replace(/<dados_nao_confiaveis\b([^>]*)>/gi, "&lt;dados_nao_confiaveis$1&gt;")

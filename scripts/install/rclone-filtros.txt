@@ -5,3 +5,6 @@
 - .git/**
 - .brain/**
 - .obsidian/workspace*
+# Conversas importadas (brain importar): fonte bruta e pessoal, fica só na máquina.
+# Só o que você aprovar na revisão vira nota em projetos/, e isso sincroniza normal.
+- raw/**
