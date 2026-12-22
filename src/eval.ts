@@ -10,8 +10,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { embed } from "./embed.js";
-import { isSuperseded } from "./frontmatter.js";
-import { getSearchable, hybridSearch, search, type SearchHit } from "./store.js";
+import { isSuperseded, isWikiPage } from "./frontmatter.js";
+import { getSearchable, hybridSearch, relatedWikiPage, search, type SearchHit } from "./store.js";
 
 const TOP_K = 5;
 
@@ -27,6 +27,11 @@ type Question = {
     expectSuperseded?: boolean;
     /** Notas aceitas como corretas. Vazio = controle negativo: o certo é não achar nada. */
     expected: string[];
+    /**
+     * "wiki" = pergunta de visão geral, medida no CANAL do wiki (relatedWikiPage) e
+     * não no top-k das notas — o wiki nunca concorre com elas (ver store.ts).
+     */
+    channel?: "wiki";
 };
 
 const questionsPath = join(import.meta.dirname, "..", "eval", "questions.json");
@@ -106,6 +111,13 @@ const hybrid = emptyMetrics();
 const hybridCoverage = emptyMetrics();
 let positives = 0;
 
+// Canal do wiki: acerta a página nas perguntas de visão geral? Anexa ruído nos negativos?
+const wikiMisses: string[] = [];
+let wikiChecks = 0;
+let wikiHits = 0;
+let negativeChecks = 0;
+const wikiNoise: string[] = [];
+
 for (const question of questions) {
     const searchable = getSearchable(question.vault);
     if (searchable.chunks.length === 0) {
@@ -115,7 +127,33 @@ for (const question of questions) {
     const queryEmbedding = await embed(question.query);
 
     const filters = { since: question.since, until: question.until };
-    const semanticHits = search(queryEmbedding, searchable.chunks, TOP_K);
+
+    const wikiPage = relatedWikiPage(question.query, queryEmbedding, searchable, filters);
+    if (question.channel === "wiki") {
+        wikiChecks++;
+        const ok = wikiPage !== null && question.expected.some(
+            (name) => wikiPage.source === name || wikiPage.source.endsWith(`/${name}`),
+        );
+        if (ok) {
+            wikiHits++;
+        } else {
+            wikiMisses.push(
+                `${question.id}: "${question.query}" — esperado ${question.expected.join(" ou ")}, `
+                + `veio ${wikiPage === null ? "nenhuma página (abaixo do limiar)" : wikiPage.source}`,
+            );
+        }
+        continue; // fora das métricas do top-k das notas
+    }
+    if (question.expected.length === 0) {
+        negativeChecks++;
+        if (wikiPage !== null) {
+            wikiNoise.push(`${question.id}: anexou ${wikiPage.source} (semelhança ${wikiPage.cosine.toFixed(3)})`);
+        }
+    }
+
+    // Linha de base semântica sobre as mesmas notas que a produção vê (sem wiki).
+    const noteChunks = searchable.chunks.filter((chunk) => !isWikiPage(chunk.meta));
+    const semanticHits = search(queryEmbedding, noteChunks, TOP_K);
     const hybridHits = hybridSearch(question.query, queryEmbedding, searchable, TOP_K, filters);
 
     if (question.expectSuperseded === true) {
@@ -156,7 +194,7 @@ for (const question of questions) {
 }
 
 const percent = (value: number): string => `${((value / positives) * 100).toFixed(0)}%`;
-const negatives = questions.length - positives;
+const negatives = questions.filter((q) => q.expected.length === 0).length;
 
 console.log(`\n${positives} perguntas com resposta esperada, ${negatives} controles negativos\n`);
 console.log("                    semântica   híbrida");
@@ -188,6 +226,17 @@ if (supersededChecks > 0) {
         + `${ok ? "✓" : "✗ o aviso não apareceu"}`,
     );
     for (const miss of supersededMisses) {
+        console.log(`    - ${miss}`);
+    }
+}
+
+if (wikiChecks > 0) {
+    console.log(
+        `\n  Canal do wiki       ${wikiHits}/${wikiChecks} visão geral com a página certa  `
+        + `${wikiHits === wikiChecks ? "✓" : "✗"}`
+        + ` · ruído em ${wikiNoise.length}/${negativeChecks} controles negativos`,
+    );
+    for (const miss of [...wikiMisses, ...wikiNoise]) {
         console.log(`    - ${miss}`);
     }
 }

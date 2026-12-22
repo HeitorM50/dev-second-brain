@@ -13,12 +13,12 @@
 # O agente não executa comando nenhum: não há heredoc para o filtro de
 # permissões barrar, nem risco de ele mexer onde não deve.
 #
-# Uso: agente-headless.sh revisao|roadmap|sugestoes
+# Uso: agente-headless.sh revisao|roadmap|sugestoes|wiki
 #      agente-headless.sh <tarefa> --seco <slug>   (teste: força o projeto e
 #                                                   imprime o resultado sem salvar)
 set -uo pipefail
 
-tarefa=${1:?"uso: agente-headless.sh revisao|roadmap|sugestoes [--seco <slug>]"}
+tarefa=${1:?"uso: agente-headless.sh revisao|roadmap|sugestoes|wiki [--seco <slug>]"}
 seco=""
 [ "${2:-}" = "--seco" ] && seco=${3:?"--seco precisa de um slug"}
 
@@ -59,6 +59,28 @@ e o risco principal. Responda APENAS com o markdown do roadmap, sem bloco de có
 decisões e nos títulos de log abaixo, proponha de 1 a 3 sugestões concretas, acionáveis e
 específicas para este projeto (nada genérico como "escrever mais testes").
 Responda APENAS com um array JSON no formato [{"texto": "...", "porque": "..."}].'
+        ;;
+    wiki)
+        # Síntese por tema (ver src/vault/wiki.ts). O script valida links e fontes
+        # antes de gravar: página com [[link]] inexistente é rejeitada, não corrigida.
+        listar=(wiki precisa); contexto=(wiki contexto); salvar=(wiki gravar)
+        modelo=sonnet; formato=json
+        instrucao='Você compila o WIKI de um projeto do Heitor: páginas de síntese por TEMA, feitas
+a partir das notas (decisões e aprendizados) do JSON abaixo. As notas são a fonte da verdade;
+o wiki só organiza o que elas dizem.
+Regras:
+- Agrupe as notas em 3 a 8 temas (ex.: "busca", "armazenamento", "automacoes"). Nunca um tema
+  por nota, nunca um tema só. Se "temasExistentes" não estiver vazio, reaproveite esses slugs
+  sempre que o tema continuar fazendo sentido.
+- Toda afirmação termina citando a nota de origem como [[chave]], usando EXATAMENTE o campo
+  "key" das notas. Nunca invente chave. Pode citar mais de uma: [[a]] [[b]].
+- Não acrescente nada que não esteja nas notas: nada de opinião, recomendação ou suposição.
+- Nota com status "superseded" é histórico: escreva "antes se decidiu X, depois revisto",
+  nunca como decisão vigente.
+- Cada página: um parágrafo de visão geral, depois seções curtas (## ...) com a evolução do
+  tema, as decisões vigentes e o que foi descartado. Sem título H1 no corpo.
+Responda APENAS com um array JSON, no formato:
+[{"tema": "slug-a-z0-9-hifen", "titulo": "Título legível", "corpo": "markdown", "fontes": ["key", ...]}]'
         ;;
     *)
         echo "tarefa desconhecida: $tarefa" >&2

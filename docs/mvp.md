@@ -72,7 +72,7 @@ citação da nota de origem.
 índice, separação por projeto (vaults) e geração de notas por conversa (`save_note`).
 
 **Ainda fora:** múltiplas fontes (GitHub, chats), ingestão de fontes extensas e
-interface própria — ver o catálogo em `docs/arquitetura.md`, seção 9.
+interface própria — ver o catálogo em `docs/arquitetura.md`, seção 4.
 
 ---
 
@@ -81,7 +81,7 @@ interface própria — ver o catálogo em `docs/arquitetura.md`, seção 9.
 Ideias registradas para não se perderem; ainda **não** fazem parte do MVP.
 
 > ℹ️ **O backlog vivo mudou de casa.** O catálogo completo, agrupado por problema e
-> com esforço estimado, está em `docs/arquitetura.md`, seção 9. Abaixo fica só o
+> com esforço estimado, está em `docs/arquitetura.md`, seção 4. Abaixo fica só o
 > registro histórico das ideias originais e o que aconteceu com cada uma.
 
 - ✅ **Gerador de notas a partir de ideias soltas** — virou a ferramenta `save_note`,

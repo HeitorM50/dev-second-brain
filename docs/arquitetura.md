@@ -333,6 +333,7 @@ Ordenado por **quanto destrava**, não por quanto é interessante.
 | ✅ | **Captura de fim de sessão** | Feita em 2026-08-14 com uma regra no `CLAUDE.md`; **substituída em 2026-12-02** pelo hook global de fim de sessão, que grava o log sem depender de ninguém lembrar |
 | ✅ | **Captura pelo celular** | Atalho do iPhone → `caixa.md` → classificação automática |
 | ⬜ | **Ingestão de fontes extensas** | Apontar para documentação grande e quebrar em várias notas temáticas. Continua no catálogo, sem urgência |
+| 🔭 | **Importar conversas do Claude e do ChatGPT** | Exports oficiais (`conversations.json`) e dumps de memória → camada `raw/` não indexada → triagem com `claude -p` (haiku) → **propostas** na fila de revisão. Planejada em 2026-12-21 (Fase B) |
 
 ### 🧭 Confiança e organização
 
@@ -340,6 +341,8 @@ Ordenado por **quanto destrava**, não por quanto é interessante.
 |---|---|---|
 | ✅ | **Vault automático pelo diretório** | Resolvido para o Claude Code: o hook descobre o projeto pela pasta atual |
 | 🔭 | **Sugestões de melhoria por projeto** | Parte da Fase 5 do design que ainda não tem código: o painel propor uma ideia útil por semana. Depende de existir acervo, então só depois do primeiro mês |
+| ✅ | **Wiki de síntese por projeto** | Feita em 2026-12-21. Páginas por tema em `projetos/<slug>/wiki/`, compiladas por LLM a partir de `decisoes/` e `aprendizados/`, com cada afirmação citando a nota de origem. Responde as perguntas de visão geral que a busca por trecho não junta. `brain wiki precisa|contexto|gravar` + automação diária `brain-wiki` |
+| 🔭 | **MCP remoto (ChatGPT, claude.ai, celular)** | Servidor HTTP (Streamable HTTP) atrás de um túnel no notebook, com OAuth de um usuário só. Planejado em 2026-12-21 (Fase C) |
 | ⬜ | **Contexto hierárquico no trecho** | Cada trecho carregar o caminho completo de títulos (`Decisão banco > Alternativas > MongoDB`) |
 
 ### 🖥️ Interface
@@ -392,6 +395,8 @@ Registradas para não serem rediscutidas do zero. Cada uma tem a alternativa des
 | **Contexto para os agentes** | Claude Code: hook global que injeta o `estado.md` do projeto da pasta atual. Outras CLIs (Codex, agy, Copilot): uma instrução **global** de cada uma ("rode `brain estado`") | economiza tokens (~30 linhas em vez de reler o repositório) e não altera nenhum repositório, nem os de grupo ou de trabalho | uma regra dentro de cada repositório; injetar o vault inteiro |
 | **MCP ou CLI** | MCP para os agentes **em conversa**; CLI `brain` para automações e hooks | o custo de token vem do que entra no contexto, não do transporte; hooks e timers são scripts e chamam CLI com naturalidade | tudo por MCP; tudo por CLI |
 | **Quem agenda os jobs** | as **automações do Orca**, cada uma com um *precheck* que só deixa o agente rodar se houver novidade. As tarefas de IA rodam **dentro do próprio precheck**, sem aba: `scripts/caixa-headless.sh` e `scripts/agente-headless.sh` chamam `claude -p` sem ferramentas, o motor grava o resultado e o `exit 1` final impede o Orca de abrir um agente (que no modo chat ficaria parado numa aba depois de terminar) | o Google já está conectado ao Orca (zero credencial nova), os jobs aparecem num lugar visível e o precheck economiza a cota. Troca assumida: só rodam com o Orca aberto | systemd + `claude -p` + SMTP (credenciais próprias e invisível no Orca) |
+| **Wiki de síntese** | páginas regeradas por inteiro pelo LLM (sonnet, sem tools) e gravadas pelo `brain wiki gravar`, que **valida** antes: link para nota inexistente, slug inválido ou página sem citação → página rejeitada, não consertada. Compilação parcial não carimba o hash nem apaga temas antigos. Nunca editadas à mão; o git do vault guarda o histórico | as notas continuam a fonte da verdade e o wiki é derivado; o job roda sozinho, então só o código pode garantir que nada inventado entra no vault | passar cada regeração pela revisão (a fila cresceria sem parar); deixar o LLM ler os arquivos com tools |
+| **Wiki na busca** | **canal separado**: o `search_notes` devolve o top-k só com notas e anexa à parte a página de wiki mais próxima, se o cosseno passar de 0,5 (`WIKI_MIN_COSINE`) | medido: competindo no mesmo ranking, a página concentra os termos do tema e tira a nota do 1º lugar nas perguntas pontuais; nenhum desconto (`WIKI_PENALTY` de 0,03 a 0,15) separou os dois casos. No canal à parte, 4/4 perguntas de visão geral trazem a página certa, sem regressão nas pontuais | competir no ranking (−5 p.p. no Recall@1 das pontuais); uma tool `read_wiki` própria (depende de o modelo lembrar de chamar) |
 | **Jobs sem agente** | rodam inteiros no precheck, que termina com `exit 1` para o Orca não acordar o agente | painel, resumo e hoje são só código; gastar uma sessão de modelo neles seria desperdício | pedir ao agente que rode o comando |
 | **Sincronização com o iPhone** | Dropbox grátis + plugin Remotely Save no iPhone + `rclone bisync` no notebook (único uso do systemd) | custo zero e confiável; o `.git/` e o `.brain/` ficam fora da sincronização | iCloud via rclone (sem cliente oficial no Linux e o token expira em 30 dias, quebraria calado); Git no celular (instável, push pago); Syncthing (sem app oficial para iOS); Obsidian Sync (pago) |
 | **Captura do celular** | um Atalho do iPhone acrescenta uma linha a `caixa.md`; o motor classifica depois | não precisa abrir o Obsidian; como a caixa só recebe linhas acrescentadas, quase não há conflito de sincronização | digitar no Obsidian do celular; o bloco de notas |
@@ -466,6 +471,7 @@ responder; se ficou em 6º, ela nunca chega, e a resposta sai errada ou não sai
 | **Recall@5** | **97%** — 38 de 39 |
 | MRR | 0,799 |
 | Decisões revistas sinalizadas | 1/1 |
+| Canal do wiki (desde 2026-12-21) | 4/4 perguntas de visão geral com a página certa; 0 controles negativos com página anexada |
 
 > ⚠️ Estes números **oscilam em ±1 pergunta** a cada edição deste arquivo. O vault
 > `dev-second-brain` indexa a pasta `docs/`, então escrever aqui muda o próprio acervo

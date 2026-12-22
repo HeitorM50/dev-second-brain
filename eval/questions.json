@@ -328,6 +328,42 @@
       ]
     },
     {
+      "id": "wiki-01",
+      "vault": "dev-second-brain",
+      "query": "me dá uma visão geral de como a busca do projeto funciona e como ela chegou no formato atual",
+      "expected": [
+        "wiki/busca-e-indice.md"
+      ],
+      "channel": "wiki"
+    },
+    {
+      "id": "wiki-02",
+      "vault": "dev-second-brain",
+      "query": "resumo de como o projeto guarda as decisões e o que mudou nisso ao longo do tempo",
+      "expected": [
+        "wiki/captura-de-decisoes.md"
+      ],
+      "channel": "wiki"
+    },
+    {
+      "id": "wiki-03",
+      "vault": "dev-second-brain",
+      "query": "panorama das tarefas de IA que rodam sozinhas por agendamento",
+      "expected": [
+        "wiki/automacoes.md"
+      ],
+      "channel": "wiki"
+    },
+    {
+      "id": "wiki-04",
+      "vault": "dev-second-brain",
+      "query": "como funciona o fluxo dos Reels de ponta a ponta?",
+      "expected": [
+        "wiki/reels.md"
+      ],
+      "channel": "wiki"
+    },
+    {
       "id": "neg-01",
       "vault": "taskflow",
       "query": "quantos litros de tinta para pintar uma parede de doze metros",

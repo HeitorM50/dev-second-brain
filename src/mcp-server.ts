@@ -24,10 +24,10 @@ import {
 } from "./embed.js";
 import { recordHealth } from "./health.js";
 import { buildVaultIndex, isVaultStale } from "./indexer.js";
-import { isSuperseded } from "./frontmatter.js";
+import { isSuperseded, isWikiPage, type NoteMeta } from "./frontmatter.js";
 import { saveNote } from "./notes.js";
 import { findNearestNotes, type NearestNotesResult } from "./revisao-similares.js";
-import { getSearchable, hybridSearch, lexicalSearch, listVaults, type SearchHit } from "./store.js";
+import { getSearchable, hybridSearch, lexicalSearch, listVaults, relatedWikiPage, type SearchHit } from "./store.js";
 import { commitVault } from "./vault/git.js";
 import { expandHome, isValidSlug, projectDir } from "./vault/paths.js";
 import { addProject, getProject } from "./vault/projects.js";
@@ -202,12 +202,15 @@ server.registerTool(
 
         const topK = limit ?? DEFAULT_LIMIT;
         let hits: SearchHit[];
+        // Canal à parte: a página de wiki nunca disputa vaga com as notas.
+        let wiki: SearchHit | null = null;
         let lexicalFallback = false;
 
         try {
             const queryEmbedding = await embed(query);
             recordHealth("ollama", true, EMBEDDING_MODEL);
             hits = hybridSearch(query, queryEmbedding, searchable, topK, { since, until });
+            wiki = relatedWikiPage(query, queryEmbedding, searchable, { since, until });
         } catch (error) {
             if (!(error instanceof EmbeddingUnavailableError)) {
                 const detail = error instanceof Error ? error.message : String(error);
@@ -229,7 +232,8 @@ server.registerTool(
         return {
             content: [{
                 type: "text",
-                text: formatHits(query, hits, { lexicalFallback, reindexNote }),
+                text: formatHits(query, hits, { lexicalFallback, reindexNote })
+                    + formatWikiPage(wiki),
             }],
         };
     },
@@ -669,10 +673,11 @@ function formatHits(query: string, hits: SearchHit[], options: FormatHitsOptions
                     + "Não a apresente como decisão vigente; diga que foi superada e, se útil, "
                     + "busque a nota que a substitui."
                 : "";
+            const wiki = wikiNotice(hit.meta);
 
             return `--- [${position + 1}] ${hit.vault}/${hit.source}${date} `
                 + `(bm25 ${hit.bm25.toFixed(2)}, `
-                + `termos em comum ${(hit.coverage * 100).toFixed(0)}%) ---${superseded}\n${body}`;
+                + `termos em comum ${(hit.coverage * 100).toFixed(0)}%) ---${superseded}${wiki}\n${body}`;
         });
 
         return [header, ...blocks].join("\n");
@@ -704,13 +709,39 @@ function formatHits(query: string, hits: SearchHit[], options: FormatHitsOptions
                 + "Não a apresente como decisão vigente; diga que foi superada e, se útil, "
                 + "busque a nota que a substitui."
             : "";
+        const wiki = wikiNotice(hit.meta);
 
         return `--- [${position + 1}] ${hit.vault}/${hit.source}${date} `
             + `(semelhança ${hit.cosine.toFixed(3)}, `
-            + `termos em comum ${(hit.coverage * 100).toFixed(0)}%) ---${superseded}\n${body}`;
+            + `termos em comum ${(hit.coverage * 100).toFixed(0)}%) ---${superseded}${wiki}\n${body}`;
     });
 
     return [header, ...blocks].join("\n");
+}
+
+/**
+ * Aviso para trechos vindos de página de wiki. A síntese é gerada por LLM: serve
+ * para visão geral, mas quem responde deve se apoiar nas notas que ela cita
+ * ([[...]]), não apresentar o resumo como se fosse a decisão registrada.
+ */
+/**
+ * Bloco da página de wiki relacionada, anexado DEPOIS dos trechos das notas. Sem
+ * página parecida o bastante (ver relatedWikiPage), não acrescenta nada.
+ */
+function formatWikiPage(hit: SearchHit | null): string {
+    if (hit === null) {
+        return "";
+    }
+    const body = hit.text.split("\n").slice(1).join("\n").trim();
+    return `\n\n=== Visão geral relacionada (wiki) — ${hit.vault}/${hit.source} `
+        + `(semelhança ${hit.cosine.toFixed(3)}) ===${wikiNotice(hit.meta)}\n${body}`;
+}
+
+function wikiNotice(meta: NoteMeta): string {
+    return isWikiPage(meta)
+        ? "\n[wiki] Síntese gerada a partir de outras notas. Use para visão geral e "
+            + "cite as notas de origem indicadas nos links [[...]]."
+        : "";
 }
 
 const transport = new StdioServerTransport();

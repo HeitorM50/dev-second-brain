@@ -11,7 +11,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { isSuperseded, withinDateRange, type NoteMeta } from "./frontmatter.js";
+import { isSuperseded, isWikiPage, withinDateRange, type NoteMeta } from "./frontmatter.js";
 import { buildNoteIndex, extractLinks } from "./links.js";
 import {
     buildLexicalIndex,
@@ -369,7 +369,27 @@ export type SearchFilters = {
     /** Data mínima (ISO `YYYY-MM-DD`) da nota de origem. */
     since?: string | undefined;
     until?: string | undefined;
+    /**
+     * Quais trechos concorrem. "notes" (padrão) = só notas escritas; "wiki" = só
+     * páginas de síntese. Os dois NUNCA competem no mesmo ranking: medido no eval,
+     * a página de wiki concentra os termos do tema e tira a nota do 1º lugar em
+     * perguntas pontuais — e nenhum desconto separou os dois casos. O wiki entra por
+     * um canal à parte (ver relatedWikiPage).
+     */
+    scope?: "notes" | "wiki" | undefined;
 };
+
+/**
+ * Máscara de trechos que podem aparecer: escopo (notas × wiki) e janela de datas.
+ * Aplicada ANTES de cortar em k, para não desperdiçar vagas com trechos barrados.
+ */
+function allowedMask(chunks: IndexedChunk[], filters: SearchFilters): boolean[] {
+    const wanted = filters.scope ?? "notes";
+    return chunks.map((chunk) => (
+        (isWikiPage(chunk.meta) ? "wiki" : "notes") === wanted
+            && withinDateRange(chunk.meta, filters.since, filters.until)
+    ));
+}
 
 export function hybridSearch(
     queryText: string,
@@ -383,16 +403,14 @@ export function hybridSearch(
         return [];
     }
 
-    // Filtro por data: aplicado ANTES da ordenação, para não desperdiçar as k vagas
+    // Escopo e datas: aplicados ANTES da ordenação, para não desperdiçar as k vagas
     // com trechos que serão descartados depois.
-    const allowed = (filters.since === undefined && filters.until === undefined)
-        ? null
-        : chunks.map((chunk) => withinDateRange(chunk.meta, filters.since, filters.until));
+    const allowed = allowedMask(chunks, filters);
 
     const queryTokens = tokenize(queryText);
 
     const cosineScores = chunks.map((chunk, index) => (
-        allowed !== null && allowed[index] === false
+        allowed[index] === false
             ? Number.NEGATIVE_INFINITY
             : cosineSimilarity(queryEmbedding, chunk.embedding)
     ));
@@ -430,12 +448,15 @@ export function hybridSearch(
 
     const fused = reciprocalRankFusion(rankings);
 
+    // Filtra ANTES de cortar em k: o ranking do BM25 ainda contém trechos barrados
+    // (só o cosseno vira -Infinity), e cortar primeiro devolveria menos de k.
     return [...fused.entries()]
+        .filter(([index]) => allowed[index] === true)
         .sort((a, b) => b[1] - a[1])
         .slice(0, k)
         .flatMap(([index, score]) => {
             const chunk = chunks[index];
-            if (chunk === undefined || (allowed !== null && allowed[index] === false)) {
+            if (chunk === undefined) {
                 return [];
             }
             return [{
@@ -463,9 +484,7 @@ export function lexicalSearch(
         return [];
     }
 
-    const allowed = (filters.since === undefined && filters.until === undefined)
-        ? null
-        : chunks.map((chunk) => withinDateRange(chunk.meta, filters.since, filters.until));
+    const allowed = allowedMask(chunks, filters);
 
     const queryTokens = tokenize(query);
     if (queryTokens.length === 0) {
@@ -476,7 +495,7 @@ export function lexicalSearch(
 
     const hits: SearchHit[] = [];
     for (let index = 0; index < chunks.length; index++) {
-        if (allowed !== null && allowed[index] === false) {
+        if (allowed[index] === false) {
             continue;
         }
         const bm25 = bm25Scores[index] ?? 0;
@@ -498,4 +517,26 @@ export function lexicalSearch(
 
     hits.sort((a, b) => b.bm25 - a.bm25 || b.coverage - a.coverage);
     return hits.slice(0, k);
+}
+
+/**
+ * Cosseno mínimo para anexar uma página de wiki à resposta. Medido no eval
+ * (2026-12-21, vault dev-second-brain): perguntas de visão geral ficaram ≥ 0,539 e
+ * os controles negativos ≤ 0,373. Amostra pequena (4 + 2) — é um palpite informado,
+ * não calibração; revisar quando o wiki crescer. Ajustável: `WIKI_MIN_COSINE=0.45`.
+ */
+const WIKI_MIN_COSINE = Number(process.env["WIKI_MIN_COSINE"] ?? 0.5);
+
+/**
+ * Canal à parte do wiki: a página de síntese mais próxima da pergunta, ou null se
+ * nenhuma for parecida o bastante. Não ocupa vaga no top-k das notas.
+ */
+export function relatedWikiPage(
+    queryText: string,
+    queryEmbedding: number[],
+    searchable: Searchable,
+    filters: Omit<SearchFilters, "scope"> = {},
+): SearchHit | null {
+    const [best] = hybridSearch(queryText, queryEmbedding, searchable, 1, { ...filters, scope: "wiki" });
+    return best !== undefined && best.cosine >= WIKI_MIN_COSINE ? best : null;
 }

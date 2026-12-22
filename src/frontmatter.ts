@@ -14,6 +14,7 @@
 //     status: ativo | superseded
 //     superseded_by: nome-da-nota-nova
 //     supersedes: nome-da-nota-antiga
+//     tipo: wiki          (página de síntese gerada — ver src/vault/wiki.ts)
 //     ---
 
 const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/;
@@ -27,6 +28,12 @@ export type NoteMeta = {
     status?: string | undefined;
     /** Nota que substitui esta. */
     supersededBy?: string | undefined;
+    /**
+     * Natureza da nota. Ausente = nota escrita (decisão, aprendizado, contexto).
+     * "wiki" = síntese gerada por LLM a partir de outras notas: útil para visão
+     * geral, mas NÃO é fonte primária — quem responde deve citar as notas de origem.
+     */
+    kind?: string | undefined;
 };
 
 export type ParsedNote = {
@@ -79,6 +86,8 @@ export function parseFrontmatter(content: string): ParsedNote {
             meta.status = typeof value === "string" ? value : undefined;
         } else if (key === "superseded_by" || key === "substituida_por") {
             meta.supersededBy = typeof value === "string" ? value : undefined;
+        } else if (key === "tipo" || key === "type") {
+            meta.kind = typeof value === "string" ? value : undefined;
         }
     }
 
@@ -88,6 +97,11 @@ export function parseFrontmatter(content: string): ParsedNote {
 /** A nota foi marcada como revista/substituída? */
 export function isSuperseded(meta: NoteMeta): boolean {
     return meta.status === "superseded" || meta.supersededBy !== undefined;
+}
+
+/** A nota é uma página de síntese gerada (wiki), e não uma nota escrita? */
+export function isWikiPage(meta: NoteMeta): boolean {
+    return meta.kind === "wiki";
 }
 
 /**
