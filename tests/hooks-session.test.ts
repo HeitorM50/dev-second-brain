@@ -528,6 +528,33 @@ describe("hooks do Claude Code", () => {
             assert.deepEqual(projetos, ["principal", SLUG].sort());
         });
 
+        function gravarProjetoInvalido(slug: string, repo: string): void {
+            const dir = join(vaultDir, "projetos", slug);
+            mkdirSync(dir, { recursive: true });
+            writeFileSync(join(dir, "projeto.md"), `---\nrepo: ${repo}\nritmo: anual\n---\n`, "utf-8");
+        }
+
+        it("com projeto.md inválido não cadastra repo novo: ele pode ser o do projeto pulado", () => {
+            const repo = gitRepo("heitor-docs");
+            gravarProjetoInvalido("ic", repo); // slug diferente do nome da pasta
+
+            processar(gravarTranscript(conversa(3)), repo);
+
+            assert.equal(projetoMd("heitor-docs"), null, "não pode nascer um projeto duplicado");
+            const saude = lerSaude()["hook-session-end"];
+            assert.equal(saude?.ok, false);
+            assert.match(saude?.detail ?? "", /heitor-docs.*não foi cadastrado.*\bic\b/s);
+        });
+
+        it("projeto.md inválido de um vizinho não impede o log de um projeto válido", () => {
+            gravarProjetoInvalido("vizinho", join(tempRoot, "outro-repo"));
+
+            const r = processar(gravarTranscript(conversa(3)));
+
+            assert.equal(r.status, 0, r.stderr);
+            assert.match(logDoDia(), /hook de fim de sessão/);
+        });
+
         it("pasta que não é repo git não vira projeto", () => {
             processar(gravarTranscript(conversa(3)), foraDir);
             assert.deepEqual(readdirSync(join(vaultDir, "projetos")), [SLUG]);

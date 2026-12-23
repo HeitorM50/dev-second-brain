@@ -8,7 +8,7 @@
 import { basename } from "node:path";
 import { withLockSync } from "./lock.js";
 import { brainHome, isValidSlug } from "./paths.js";
-import { addProject, getProject, projectForPath, type Project } from "./projects.js";
+import { addProject, getProject, projectForPath, projetosInvalidos, type Project } from "./projects.js";
 import { pastaIgnorada, repoPrincipal, slugDoRepo } from "./repo-git.js";
 
 /** Slug livre: o do repo, ou com sufixo `-2`, `-3`… se já houver outro projeto com ele. */
@@ -23,6 +23,7 @@ function slugDisponivel(base: string): string {
 /**
  * Projeto da sessão em `cwd`, cadastrando o repo se ele ainda não for conhecido.
  * Devolve `null` para pastas ignoradas (bots, /tmp, vault) ou que não são repo git.
+ * Lança erro se precisar cadastrar enquanto houver `projeto.md` inválido.
  */
 export function projetoDaSessao(cwd: string): Project | null {
     const conhecido = projectForPath(cwd);
@@ -47,6 +48,15 @@ export function projetoDaSessao(cwd: string): Project | null {
         const criadoAgora = projectForPath(repo);
         if (criadoAgora !== null) {
             return criadoAgora;
+        }
+        // Um projeto inválido some da busca por caminho, e o campo `repo` dele pode ser
+        // justamente o que falta: este repo pode já ser dele. Cadastrar criaria um duplicado.
+        const invalidos = projetosInvalidos();
+        if (invalidos.length > 0) {
+            const slugs = invalidos.map((p) => p.slug).join(", ");
+            throw new Error(
+                `Repo ${repo} não foi cadastrado: ele pode ser de um projeto com projeto.md inválido. Corrija antes: ${slugs}.`,
+            );
         }
         return addProject({
             slug: slugDisponivel(base),

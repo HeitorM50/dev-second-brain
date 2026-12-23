@@ -8,7 +8,7 @@ import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "
 import { basename, isAbsolute, join, relative, resolve } from "node:path";
 
 import { expandHome, projectDir } from "./vault/paths.js";
-import { listProjects } from "./vault/projects.js";
+import { listProjects, projetosInvalidos } from "./vault/projects.js";
 
 export type VaultConfig = {
     /** Pastas que alimentam este vault. Relativas à raiz do projeto ou absolutas. */
@@ -43,7 +43,9 @@ function loadVaultsFile(): Record<string, VaultConfig> {
 
 /**
  * Devolve a união dos projetos do vault central com os vaults declarados em `vaults.json`.
- * Em caso de conflito de nome, o projeto do vault central vence.
+ * Em caso de conflito de nome, o projeto do vault central vence — mesmo inválido: aí o
+ * nome fica de fora, para a entrada antiga do `vaults.json` não voltar a valer e as
+ * notas não irem parar na pasta errada.
  */
 export function loadVaultConfig(): Record<string, VaultConfig> {
     const merged: Record<string, VaultConfig> = { ...loadVaultsFile() };
@@ -57,6 +59,10 @@ export function loadVaultConfig(): Record<string, VaultConfig> {
             exclude: ["log/", ".brain/"],
             writeTo: join(dir, "decisoes"),
         };
+    }
+
+    for (const { slug } of projetosInvalidos()) {
+        delete merged[slug];
     }
 
     return merged;

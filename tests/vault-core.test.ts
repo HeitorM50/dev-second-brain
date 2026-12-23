@@ -15,6 +15,7 @@ import {
     listProjects,
     parseRitmoDias,
     projectForPath,
+    projetosInvalidos,
 } from "../src/vault/projects.js";
 
 describe("vault core", () => {
@@ -188,6 +189,71 @@ describe("vault core", () => {
         // Pasta irmã com nome parecido NÃO casa por prefixo parcial
         assert.equal(projectForPath(siblingRepo), null);
         assert.equal(projectForPath(outsideDir), null);
+    });
+
+    /** Grava um `projeto.md` cru, sem passar pela validação de `addProject`. */
+    function gravarProjetoCru(slug: string, campos: string[]): string {
+        const dir = join(vaultDir, "projetos", slug);
+        mkdirSync(dir, { recursive: true });
+        const arquivo = join(dir, "projeto.md");
+        writeFileSync(arquivo, ["---", ...campos, "---", ""].join("\n"), "utf-8");
+        return arquivo;
+    }
+
+    /** Roda `fn` guardando o que ela escreve em stdout e em stderr. */
+    function capturarSaidas<T>(fn: () => T): { valor: T; stdout: string; stderr: string } {
+        const saidas = { stdout: "", stderr: "" };
+        const originais = { stdout: process.stdout.write, stderr: process.stderr.write };
+        for (const canal of ["stdout", "stderr"] as const) {
+            process[canal].write = ((texto: string | Uint8Array) => {
+                saidas[canal] += texto.toString();
+                return true;
+            }) as typeof process.stdout.write;
+        }
+        try {
+            return { valor: fn(), ...saidas };
+        } finally {
+            process.stdout.write = originais.stdout;
+            process.stderr.write = originais.stderr;
+        }
+    }
+
+    it("listProjects pula o projeto com ritmo inválido, avisa só no stderr e devolve os outros", () => {
+        gravarProjetoCru("bom", ["repo: /x/bom"]);
+        const arquivoRuim = gravarProjetoCru("ruim", ["repo: /x/ruim", "ritmo: anual"]);
+
+        const { valor, stdout, stderr } = capturarSaidas(() => listProjects());
+
+        assert.deepEqual(valor.map((p) => p.slug), ["bom"]);
+        assert.ok(stderr.includes(`[aviso] projeto "ruim" ignorado (${arquivoRuim})`), stderr);
+        assert.match(stderr, /Ritmo inválido "anual"/);
+        assert.equal(stdout, "", "stdout é o canal do MCP");
+    });
+
+    it("status inválido e repo ausente também são pulados; projetosInvalidos diz quais, sem avisar, e getProject ainda lança", () => {
+        gravarProjetoCru("bom", ["repo: /x/bom"]);
+        const arquivoStatus = gravarProjetoCru("status-ruim", ["repo: /x/a", "status: parado"]);
+        const arquivoRepo = gravarProjetoCru("sem-repo", ["nome: Sem repo"]);
+
+        const lista = capturarSaidas(() => listProjects());
+        assert.deepEqual(lista.valor.map((p) => p.slug), ["bom"]);
+        assert.ok(lista.stderr.includes(arquivoStatus), lista.stderr);
+        assert.ok(lista.stderr.includes(arquivoRepo), lista.stderr);
+
+        const invalidos = capturarSaidas(() => projetosInvalidos());
+        assert.deepEqual(
+            invalidos.valor.map(({ slug, arquivo }) => ({ slug, arquivo })),
+            [
+                { slug: "sem-repo", arquivo: arquivoRepo },
+                { slug: "status-ruim", arquivo: arquivoStatus },
+            ],
+        );
+        assert.match(invalidos.valor[0]?.motivo ?? "", /sem campo obrigatório "repo"/);
+        assert.match(invalidos.valor[1]?.motivo ?? "", /Status inválido "parado"/);
+        assert.equal(invalidos.stderr, "");
+
+        // `null` significa "não existe", e isso seria falso aqui.
+        assert.throws(() => getProject("status-ruim"), /Status inválido/);
     });
 
     it("writeEstado grava atomicamente e avisa no stderr quando excede ESTADO_MAX_LINHAS", () => {

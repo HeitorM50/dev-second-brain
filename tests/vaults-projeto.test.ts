@@ -180,6 +180,46 @@ describe("vaults por projeto, exclusão de log/ e ferramentas MCP", () => {
         assert.equal(custom.writeTo, join(projectDir("custom-proj"), "decisoes"));
     });
 
+    it("projeto central inválido não volta a valer pela entrada de mesmo nome do vaults.json", () => {
+        const dir = projectDir("dev-second-brain");
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(join(dir, "projeto.md"), "---\nrepo: /x/dsb\nritmo: anual\n---\n", "utf-8");
+
+        const config = loadVaultConfig();
+
+        // Se voltasse, save_note gravaria em notes/dev-second-brain, dentro deste repositório.
+        assert.equal(config["dev-second-brain"], undefined);
+        assert.equal(config["taskflow"]?.writeTo, "notes/taskflow");
+    });
+
+    it("MCP list_vaults responde com os projetos bons mesmo com um projeto.md inválido", async () => {
+        initVault();
+        addProject({ slug: "projeto-bom", repo: join(tempRoot, "repo-bom") });
+        const dirRuim = projectDir("projeto-ruim");
+        mkdirSync(dirRuim, { recursive: true });
+        writeFileSync(join(dirRuim, "projeto.md"), "---\nrepo: /x/ruim\nritmo: anual\n---\n", "utf-8");
+
+        const stub = await startOllamaStub();
+        const transport = new StdioClientTransport({
+            command: process.execPath,
+            args: ["--import", "tsx", join(REPO_ROOT, "src", "mcp-server.ts")],
+            env: { ...process.env, BRAIN_HOME: vaultDir, OLLAMA_HOST: stub.url },
+            stderr: "pipe",
+        });
+        const client = new Client({ name: "test-client", version: "1.0.0" });
+
+        try {
+            await client.connect(transport);
+            const res = await client.callTool({ name: "list_vaults", arguments: {} });
+            assert.notEqual(res.isError, true, extractText(res));
+            assert.match(extractText(res), /projeto-bom/);
+            assert.doesNotMatch(extractText(res), /projeto-ruim/);
+        } finally {
+            await client.close();
+            await closeServer(stub.server);
+        }
+    });
+
     it("listVaultFiles exclui log/ e .brain/ sem bloquear arquivos cujo nome contém 'log'", () => {
         const extraDocs = join(tempRoot, "docs-extra");
         mkdirSync(extraDocs, { recursive: true });

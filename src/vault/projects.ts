@@ -170,25 +170,58 @@ export function getProject(slug: string): Project | null {
     return parseProjectFile(slug, filePath);
 }
 
-/** Lista todos os projetos registrados em `projetos/<slug>/projeto.md`, ordenados por slug. */
-export function listProjects(): Project[] {
+/** `projeto.md` que existe mas não pôde ser lido (ritmo ou status errado, sem `repo`…). */
+export type ProjetoInvalido = { slug: string; arquivo: string; motivo: string };
+
+/** Lê todos os `projeto.md`, separando os que têm erro para um só não derrubar os outros. */
+function lerProjetos(): { validos: Project[]; invalidos: ProjetoInvalido[] } {
+    const validos: Project[] = [];
+    const invalidos: ProjetoInvalido[] = [];
+
     const base = projectsDir();
     if (!existsSync(base)) {
-        return [];
+        return { validos, invalidos };
     }
 
-    const projects: Project[] = [];
     for (const entry of readdirSync(base, { withFileTypes: true })) {
         if (!entry.isDirectory() || !isValidSlug(entry.name)) {
             continue;
         }
-        const project = getProject(entry.name);
-        if (project !== null) {
-            projects.push(project);
+        try {
+            const project = getProject(entry.name);
+            if (project !== null) {
+                validos.push(project);
+            }
+        } catch (error) {
+            invalidos.push({
+                slug: entry.name,
+                arquivo: join(projectDir(entry.name), "projeto.md"),
+                motivo: error instanceof Error ? error.message : String(error),
+            });
         }
     }
 
-    return projects.sort((a, b) => a.slug.localeCompare(b.slug));
+    validos.sort((a, b) => a.slug.localeCompare(b.slug));
+    invalidos.sort((a, b) => a.slug.localeCompare(b.slug));
+    return { validos, invalidos };
+}
+
+/**
+ * Lista os projetos registrados em `projetos/<slug>/projeto.md`, ordenados por slug.
+ * Projeto inválido é pulado com aviso em stderr (stdout é o canal do MCP). Quem for
+ * tratar "não está na lista" como "não existe" deve consultar `projetosInvalidos`.
+ */
+export function listProjects(): Project[] {
+    const { validos, invalidos } = lerProjetos();
+    for (const { slug, arquivo, motivo } of invalidos) {
+        console.error(`[aviso] projeto "${slug}" ignorado (${arquivo}): ${motivo}`);
+    }
+    return validos;
+}
+
+/** Projetos que `listProjects` pula, ordenados por slug. Não avisa em stderr. */
+export function projetosInvalidos(): ProjetoInvalido[] {
+    return lerProjetos().invalidos;
 }
 
 function isPathInside(candidate: string, base: string): boolean {
