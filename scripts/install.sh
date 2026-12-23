@@ -250,6 +250,13 @@ fi
 
 checar_comando rclone "sudo pacman -S rclone"
 
+# Plano B dos Reels: sem isto, quando o Gemini falha a análise sai sem a fala.
+if [[ -x "$HOME/.local/share/second-brain/whisper/bin/python" ]]; then
+  ok "whisper local instalado"
+else
+  aviso "falta o whisper local (transcreve os Reels quando o Gemini falha). Para instalar: \"$REPO_DIR/scripts/instalar-whisper.sh\""
+fi
+
 ORCA_RESOLVIDO="$(command -v "$ORCA_BIN" 2>/dev/null || true)"
 ORCA_UTIL=0
 if [[ -z "$ORCA_RESOLVIDO" ]]; then

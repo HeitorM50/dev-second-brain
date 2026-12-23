@@ -61,6 +61,8 @@ export function listarCards(): Card[] {
         const parada = [analise, avaliacao].find(e => e?.status === "falhou");
         const espera = [analise, avaliacao].find(e => e?.status === "pendente");
         const pronto = avaliacao?.status === "ok";
+        const falha = analise?.status !== "ok" ? analise?.falhas?.at(-1)?.motivo : undefined;
+        const motivo = falha ? ` (${falha})` : "";
         cards.push({
             codigo,
             nota: item.nota,
@@ -68,8 +70,8 @@ export function listarCards(): Card[] {
             titulo: item.card?.titulo || (/^# (.+)$/m.exec(texto)?.[1] ?? codigo).replace(/\\(.)/g, "$1"),
             etapa: pronto ? avaliacao.veredito! : parada ? "falhou" : "fila",
             situacao: pronto ? ""
-                : parada ? "Não consegui analisar depois de várias tentativas."
-                : espera?.proximaTentativa ? `Última tentativa falhou. Próxima a partir de ${hora(espera.proximaTentativa)}.`
+                : parada ? `Não consegui analisar depois de várias tentativas${motivo}.`
+                : espera?.proximaTentativa ? `Última tentativa falhou${motivo}. Próxima a partir de ${hora(espera.proximaTentativa)}.`
                 : analise?.status === "ok" ? "Vídeo analisado, falta avaliar." : "Esperando a análise do vídeo.",
             // No guardado o destino é o que o Heitor escolheu ao implementar mesmo assim.
             destino: decisoes[codigo]?.destino ?? avaliacao?.projeto ?? (avaliacao?.destino === "nenhum" ? "" : avaliacao?.destino ?? ""),
@@ -93,7 +95,7 @@ export function listarDestinos(): { id: string; nome: string }[] {
     ];
 }
 
-/** O que o Gemini descreveu do vídeo. Legenda, transcrição e texto na tela são do autor: ficam fora. */
+/** O que a análise (Gemini, ou Claude por frames) descreveu do vídeo. Legenda, transcrição e texto na tela são do autor: ficam fora. */
 function descricaoDoVideo(nota: string): string {
     const texto = readFileSync(join(brainHome(), nota), "utf-8");
     const analise = /^<!-- brain:analise -->([\s\S]*?)^<!-- \/brain:analise -->$/m.exec(texto)?.[1] ?? "";

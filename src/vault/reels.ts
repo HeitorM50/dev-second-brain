@@ -21,6 +21,12 @@ type Tentativas = {
 };
 
 type Etapa = Tentativas & { status: "ok" | "pendente" | "falhou" };
+type Analise = Etapa & {
+    /** Ausente quando foi o Gemini; "claude" quando a análise saiu dos frames e do Whisper. */
+    via?: "claude";
+    /** Uma por rodada com problema, da mais antiga para a mais nova. */
+    falhas?: { em: string; motivo: string }[];
+};
 type Avaliacao = Etapa & {
     veredito?: "aplicar" | "guardar" | "descartar";
     destino?: "front-supremo" | "setup" | "projeto" | "nenhum";
@@ -45,7 +51,7 @@ type Registro = Tentativas & {
     arquivoOrigem: string;
     nota: string;
     legenda: "ok" | "pendente" | "indisponivel";
-    analise?: Etapa;
+    analise?: Analise;
     avaliacao?: Avaliacao;
     card?: CardReel;
     importadoEm: string;

@@ -1,9 +1,8 @@
 // Uma dica pode já estar coberta pelo setup. O Claude só compara e propõe:
 // o motor escolhe os arquivos de destino, e a decisão de aplicar é do Heitor.
-import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { delimiter, join } from "node:path";
+import { join } from "node:path";
 import { z } from "zod";
 import { recordHealth } from "../health.js";
 import { parseVaultFrontmatter } from "./frontmatter.js";
@@ -13,6 +12,7 @@ import { brainHome, expandHome, projectDir } from "./paths.js";
 import { formatLocalIsoDate } from "./pendencias.js";
 import { listProjects, type Project } from "./projects.js";
 import { inserirBloco } from "./reels-analise.js";
+import { FalhaReel, rodarClaude } from "./reels-claude.js";
 import {
     ARGS_LEITURA, interpretarLocalizacao, montarPromptLocalizar, type Localizacao,
 } from "./reels-localizar.js";
@@ -62,9 +62,6 @@ const formato = z.union([
 ]);
 type Parecer = z.infer<typeof formato>;
 type Proposta = z.infer<typeof proposta>;
-
-// Erros do processo e de validação podem conter a resposta inteira.
-class FalhaReel extends Error {}
 
 function lerOpcional(caminho: string): string {
     try {
@@ -173,28 +170,6 @@ function montarPrompt(front: string, projetos: Project[], corpo: string, autor: 
         // variantes como "</reel_nao_confiavel >", que fechariam o bloco não confiável.
         .replace(/</g, "‹").replace(/>/g, "›");
     return `${PROMPT}\n\nInventário:\n${inventario(front, projetos)}\n\n<reel_nao_confiavel>\n${reel}\n</reel_nao_confiavel>`;
-}
-
-async function rodarClaude(prompt: string, args: string[], cwd?: string): Promise<unknown> {
-    const bin = process.env.BRAIN_CLAUDE_BIN?.trim() || "claude";
-    const PATH = [process.env.PATH, expandHome("~/.local/bin")].filter(Boolean).join(delimiter);
-    const saida = await new Promise<string>((resolve, reject) => {
-        const falha = new FalhaReel("falha ao consultar o Claude");
-        const filho = execFile(bin, ["-p", "--model", "sonnet", ...args], {
-            cwd, encoding: "utf-8", timeout: 4 * 60_000, killSignal: "SIGKILL", maxBuffer: 256 * 1024,
-            env: { ...process.env, PATH, BRAIN_HOOKS_DISABLED: "1", GEMINI_API_KEY: undefined },
-        }, (erro, stdout) => erro ? reject(falha) : resolve(stdout));
-        filho.stdin!.on("error", () => reject(falha)).end(prompt);
-    });
-    try {
-        // O shim do mise imprime "mise … tools: claude@x" no stdout antes da resposta:
-        // pega só o objeto JSON, do primeiro "{" ao último "}".
-        const inicio = saida.indexOf("{");
-        const fim = saida.lastIndexOf("}");
-        return JSON.parse(saida.slice(inicio, fim + 1));
-    } catch {
-        throw new FalhaReel("resposta inválida do Claude");
-    }
 }
 
 async function consultarClaude(prompt: string, projetos: Project[]): Promise<Parecer> {

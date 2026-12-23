@@ -56,7 +56,7 @@ describe("brain reels cards", () => {
         const proposta = { arquivoProposta: "reels/propostas.md" };
         reel("Descartado", { analise: ok, avaliacao: { ...ok, veredito: "descartar", destino: "nenhum" }, card: { ...card, titulo: "" } });
         reel("Fila", {});
-        reel("Erro503", { analise: { status: "pendente", tentativas: 1, proximaTentativa: "2026-12-22T20:18:00Z" } });
+        reel("Erro503", { analise: { status: "pendente", tentativas: 1, proximaTentativa: "2026-12-22T20:18:00Z", falhas: [{ em: "2026-12-22T19:18:00Z", motivo: "Gemini HTTP 503; falha ao consultar o Claude" }] } });
         reel("Projeto", { analise: ok, avaliacao: { ...ok, veredito: "aplicar", destino: "projeto", projeto: "videos", ...proposta }, card });
         reel("Setup", { analise: ok, avaliacao: { ...ok, veredito: "aplicar", destino: "setup", ...proposta }, card });
         reel("Guardado", { analise: ok, avaliacao: { ...ok, veredito: "guardar", destino: "nenhum" }, card: { ...card, titulo: "", arquivos: [], passos: [] } });
@@ -106,7 +106,7 @@ esac
         const de = (codigo: string) => lista.find((c: any) => c.codigo === codigo);
         assert.equal(de("Projeto").destino, "videos");
         assert.deepEqual(de("Projeto").conteudo, card);
-        assert.match(de("Erro503").situacao, /Última tentativa falhou.*22\/12, 17:18/);
+        assert.match(de("Erro503").situacao, /Última tentativa falhou \(Gemini HTTP 503; falha ao consultar o Claude\).*22\/12, 17:18/);
         assert.equal(de("Descartado").titulo, "Título [Descartado]");
         assert.equal(de("Fila").url, "https://www.instagram.com/reel/Fila/");
     });

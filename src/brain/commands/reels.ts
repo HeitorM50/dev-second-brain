@@ -7,7 +7,7 @@ import { avaliarReels } from "../../vault/reels-avaliacao.js";
 import { listarPropostas, marcarProposta } from "../../vault/reels-propostas.js";
 import { importarReels } from "../../vault/reels.js";
 
-export const description = "Importa Reels, analisa vídeos com o Gemini e avalia dicas com o Claude.";
+export const description = "Importa Reels, analisa vídeos com o Gemini (ou com o Claude, por frames e Whisper) e avalia dicas com o Claude.";
 
 /** `brain reels propostas listar|concluir|descartar`: o que a lateral do Obsidian usa. */
 function propostas(args: string[]): number {

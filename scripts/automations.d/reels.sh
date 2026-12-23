@@ -1,7 +1,9 @@
-# Análise dos Reels com o Gemini (carregado por scripts/automations.sh).
+# Análise dos Reels: Gemini, ou Claude com frames e Whisper se ele falhar.
+# Carregado por scripts/automations.sh.
 # Contrato: criar_automacao <nome> <trigger> <precheck> <prompt|-> [modelo]
 
-# Job separado da caixa: uma análise leva ~3 min (vídeo inline no Gemini), e
+# Job separado da caixa: uma análise pode levar ~9 min no pior caso (Gemini
+# lento, depois Whisper e Claude; os prazos estão em reels-analise.ts), e
 # dentro do precheck da caixa travaria o resto. A meia hora é dividida em três,
 # porque as etapas usam a trava "reels": caixa (:00/:30), análise (:10/:40) e
 # avaliação (:20/:50). Um Reel novo fica pronto em ~20 min. O timeout de 10 min,
