@@ -22,8 +22,11 @@ function hasGitConfig(key: string, cwd: string): boolean {
     }
 }
 
-/** `.brain/` é estado de máquina; `.tmp` são gravações em andamento, que somem num instante. */
-const IGNORADOS = [".brain/", "*.tmp"];
+/**
+ * `.brain/` é estado de máquina; `.tmp` são gravações em andamento, que somem num instante; `raw/`
+ * são conversas importadas, que não saem da máquina, e o backup envia o histórico do git.
+ */
+const IGNORADOS = [".brain/", "*.tmp", "raw/"];
 const TENTATIVAS_ADD = 4;
 
 /** Inicializa o repositório git local do vault (se necessário) e completa o `.gitignore`. */

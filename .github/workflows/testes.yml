@@ -1,0 +1,36 @@
+name: testes
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testes-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        parte: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+        if: matrix.parte == 1
+      # Os testes do backup usam o rclone com uma pasta local no lugar do Dropbox.
+      - run: sudo apt-get install -y --no-install-recommends rclone
+      - run: node --import tsx --test --test-shard=${{ matrix.parte }}/3 tests/*.test.ts
+        env:
+          TZ: America/Sao_Paulo
