@@ -2,7 +2,7 @@
 // A resposta do LLM é simulada; o que se testa é o porteiro e a aplicação.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
@@ -80,6 +80,25 @@ describe("brain revisar fila/decidir — agente revisor", () => {
         const registro = readFileSync(join(vaultDir, ".brain", "revisao-agente.log"), "utf-8");
         assert.match(registro, /\tdescartar\tAdotar Postgres como banco\tduplicata da anterior\n/);
         assert.equal(brain(["revisar", "fila"]).status, 1);
+    });
+
+    it("aprovar com relacao marca a nota parecida; sem parecida, só avisa", () => {
+        const dir = join(vaultDir, "projetos", SLUG, "decisoes");
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(join(dir, "mysql.md"), "---\ndata: 2026-01-01\nstatus: ativo\n---\n\n# Usar MySQL\n");
+        const [a, b] = fila().propostas;
+        const arquivo = join(vaultDir, ".brain", "propostas", `${a?.id}.json`);
+        const proposta = JSON.parse(readFileSync(arquivo, "utf-8")) as Record<string, unknown>;
+        writeFileSync(arquivo, JSON.stringify({ ...proposta, parecidaCom: "decisoes/mysql.md" }));
+
+        const r = brain(["revisar", "decidir", SLUG], JSON.stringify([
+            { id: a?.id, acao: "aprovar", motivo: "troca o banco", relacao: "substitui" },
+            { id: b?.id, acao: "aprovar", motivo: "ok", relacao: "atualiza" },
+        ]));
+        assert.equal(r.status, 0, r.stderr);
+        assert.match(readFileSync(join(dir, "mysql.md"), "utf-8"), /status: superseded\nsuperseded_by: usar-postgres\n/);
+        assert.match(r.stderr, /relação sem nota parecida/);
+        assert.match(readFileSync(join(vaultDir, ".brain", "revisao-agente.log"), "utf-8"), /\[substitui decisoes\/mysql\.md\]/);
     });
 
     it("id inventado e decisão sem motivo são ignorados; a proposta fica na fila", () => {

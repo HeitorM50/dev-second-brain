@@ -266,9 +266,26 @@ server.registerTool(
                 "Corpo da nota em markdown, sem repetir o título. Prefira seções como "
                 + "'O que ficou decidido', 'Por quê', 'Alternativas consideradas'.",
             ),
+            substitui: z.string().optional().describe(
+                "Nota antiga do MESMO projeto que perde toda a validade com esta, como a busca a "
+                + "devolve: 'decisoes/x.md'. Se só uma parte mudou, use `atualiza`.",
+            ),
+            atualiza: z.string().optional().describe(
+                "Nota antiga do MESMO projeto que esta muda em parte: 'decisoes/x.md'. A antiga segue "
+                + "ativa e passa a apontar para esta. Use quando a decisão contradiz ou ajusta outra.",
+            ),
+            revisar_em: z.string().optional().describe(
+                "AAAA-MM-DD em que vale repensar a decisão. Só se ela for claramente provisória.",
+            ),
         },
     },
-    async ({ vault, title, content }) => {
+    async ({ vault, title, content, substitui, atualiza, revisar_em }) => {
+        if (substitui !== undefined && atualiza !== undefined) {
+            return {
+                content: [{ type: "text", text: "Use `substitui` ou `atualiza`, não os dois. Nada foi gravado." }],
+                isError: true,
+            };
+        }
         const config = loadVaultConfig();
         const vaultConfig = config[vault];
 
@@ -280,7 +297,12 @@ server.registerTool(
             };
         }
 
-        const result = saveNote(vault, vaultConfig, title, content);
+        const result = saveNote(vault, vaultConfig, title, content, {
+            relacao: substitui !== undefined ? { nota: substitui, tipo: "substitui" }
+                : atualiza !== undefined ? { nota: atualiza, tipo: "atualiza" }
+                : undefined,
+            revisarEm: revisar_em,
+        });
 
         if ("error" in result) {
             return { content: [{ type: "text", text: result.error }], isError: true };
@@ -311,7 +333,8 @@ server.registerTool(
         return {
             content: [{
                 type: "text",
-                text: `Nota criada em ${location}.${indexNote}`,
+                text: `Nota criada em ${location}.${indexNote}`
+                    + (result.aviso !== undefined ? ` ⚠️ ${result.aviso}` : ""),
             }],
         };
     },
@@ -673,7 +696,7 @@ function formatHits(query: string, hits: SearchHit[], options: FormatHitsOptions
                     + "Não a apresente como decisão vigente; diga que foi superada e, se útil, "
                     + "busque a nota que a substitui."
                 : "";
-            const wiki = wikiNotice(hit.meta);
+            const wiki = updatedNotice(hit.meta) + wikiNotice(hit.meta);
 
             return `--- [${position + 1}] ${hit.vault}/${hit.source}${date} `
                 + `(bm25 ${hit.bm25.toFixed(2)}, `
@@ -709,7 +732,7 @@ function formatHits(query: string, hits: SearchHit[], options: FormatHitsOptions
                 + "Não a apresente como decisão vigente; diga que foi superada e, se útil, "
                 + "busque a nota que a substitui."
             : "";
-        const wiki = wikiNotice(hit.meta);
+        const wiki = updatedNotice(hit.meta) + wikiNotice(hit.meta);
 
         return `--- [${position + 1}] ${hit.vault}/${hit.source}${date} `
             + `(semelhança ${hit.cosine.toFixed(3)}, `
@@ -724,6 +747,12 @@ function formatHits(query: string, hits: SearchHit[], options: FormatHitsOptions
  * para visão geral, mas quem responde deve se apoiar nas notas que ela cita
  * ([[...]]), não apresentar o resumo como se fosse a decisão registrada.
  */
+/** Mudou só em parte: a nota ainda vale, mas quem responde precisa ler a mais nova também. */
+function updatedNotice(meta: NoteMeta): string {
+    return meta.updatedBy === undefined ? "" : `\n⚠️ Atualizada em parte por "${meta.updatedBy}": `
+        + "o que as duas dizem de diferente vale como está na mais nova. Leia-a antes de responder.";
+}
+
 /**
  * Bloco da página de wiki relacionada, anexado DEPOIS dos trechos das notas. Sem
  * página parecida o bastante (ver relatedWikiPage), não acrescenta nada.

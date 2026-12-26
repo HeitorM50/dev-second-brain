@@ -9,8 +9,9 @@ import { join, relative, resolve, sep } from "node:path";
 
 import { dataLocal } from "./datas.js";
 import { commitVault } from "./vault/git.js";
-import { brainHome, isValidSlug } from "./vault/paths.js";
+import { brainHome, isValidSlug, projectDir } from "./vault/paths.js";
 import { getProject } from "./vault/projects.js";
+import { aplicarRelacao, type Relacao } from "./vault/relacao.js";
 import { resolveWriteDir, type VaultConfig } from "./vaults.js";
 
 const MAX_SLUG_LENGTH = 60;
@@ -52,6 +53,15 @@ export type SavedNote = {
     path: string;
     /** Caminho relativo à pasta de escrita — é assim que a nota será citada. */
     label: string;
+    /** A nota foi gravada, mas a antiga não pôde ser marcada. */
+    aviso?: string | undefined;
+};
+
+export type OpcoesNota = {
+    /** Nota do mesmo projeto que esta substitui ou atualiza. */
+    relacao?: Relacao | undefined;
+    /** `AAAA-MM-DD` em que vale repensar a decisão. */
+    revisarEm?: string | undefined;
 };
 
 export type SaveNoteError = { error: string };
@@ -66,7 +76,13 @@ export function saveNote(
     config: VaultConfig,
     title: string,
     content: string,
+    opcoes: OpcoesNota = {},
 ): SavedNote | SaveNoteError {
+    const { relacao, revisarEm } = opcoes;
+    if (revisarEm !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(revisarEm)) {
+        return { error: `Data de revisão inválida: "${revisarEm}". Use AAAA-MM-DD.` };
+    }
+
     const writeDir = resolveWriteDir(config);
 
     if (writeDir === null) {
@@ -95,6 +111,7 @@ export function saveNote(
         `data: ${today}`,
         `projeto: ${vault}`,
         "status: ativo",
+        ...(revisarEm !== undefined ? [`revisar_em: ${revisarEm}`] : []),
         "---",
         "",
     ].join("\n");
@@ -104,9 +121,20 @@ export function saveNote(
     mkdirSync(writeDir, { recursive: true });
     writeFileSync(filePath, markdown, "utf-8");
 
-    if (isValidSlug(vault) && getProject(vault) !== null && isInsideDir(filePath, brainHome())) {
+    const noVaultCentral = isValidSlug(vault) && getProject(vault) !== null && isInsideDir(filePath, brainHome());
+
+    // Depois de gravar a nova, e antes do commit, para as duas mudanças irem juntas.
+    let aviso: string | undefined;
+    if (relacao !== undefined) {
+        const erro = noVaultCentral
+            ? aplicarRelacao(vault, relacao, relative(projectDir(vault), filePath).split(sep).join("/"))
+            : "só funciona em projetos do vault central";
+        aviso = erro === null ? undefined : `A nota antiga não foi marcada: ${erro}.`;
+    }
+
+    if (noVaultCentral) {
         commitVault(`decisao(${vault}): ${title.trim()}`);
     }
 
-    return { path: filePath, label: relative(writeDir, filePath) };
+    return { path: filePath, label: relative(writeDir, filePath), aviso };
 }

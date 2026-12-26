@@ -65,9 +65,14 @@ DESCARTE:
 - explicação genérica que qualquer documentação daria;
 - dado pessoal sensível (saúde, finanças, documentos, senhas, chaves de API).
 "parecidaCom" é só uma pista da busca: leia o texto e julgue se é mesmo a mesma coisa.
-Na dúvida, descarte: a fonte bruta (log ou conversa importada) continua guardada, nada se perde.
+Se a proposta aprovada MUDA a decisão de "parecidaCom", diga como no campo "relacao":
+- "substitui": nada da antiga continua valendo;
+- "atualiza": só uma parte mudou (um número, uma versão, um passo). Na dúvida entre as duas, "atualiza".
+Contradizer ou trocar parte da antiga NÃO é duplicata: aprove com "relacao". Se as duas só tratam do
+mesmo assunto e valem juntas, não ponha o campo.
+Na dúvida sobre aprovar, descarte: a fonte bruta (log ou conversa importada) continua guardada, nada se perde.
 Responda APENAS com um array JSON com UMA entrada para CADA proposta, no formato:
-[{"id": "id exato recebido", "acao": "aprovar" ou "descartar", "motivo": "uma frase"}]'
+[{"id": "id exato recebido", "acao": "aprovar" ou "descartar", "motivo": "uma frase", "relacao": "substitui" ou "atualiza" (opcional)}]'
         ;;
     roadmap)
         listar=(ritual precisa-roadmap); contexto=(ritual contexto); salvar=(ritual salvar-roadmap)

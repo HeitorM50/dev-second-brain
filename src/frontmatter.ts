@@ -14,6 +14,8 @@
 //     status: ativo | superseded
 //     superseded_by: nome-da-nota-nova
 //     supersedes: nome-da-nota-antiga
+//     atualizada_por: nome-da-nota-nova   (mudou só em parte; esta segue ativa)
+//     revisar_em: 2027-03-01              (só para a tabela decisoes.base)
 //     tipo: wiki          (página de síntese gerada — ver src/vault/wiki.ts)
 //     ---
 
@@ -28,6 +30,8 @@ export type NoteMeta = {
     status?: string | undefined;
     /** Nota que substitui esta. */
     supersededBy?: string | undefined;
+    /** Nota mais nova que muda PARTE desta. A decisão continua valendo no resto. */
+    updatedBy?: string | undefined;
     /**
      * Natureza da nota. Ausente = nota escrita (decisão, aprendizado, contexto).
      * "wiki" = síntese gerada por LLM a partir de outras notas: útil para visão
@@ -86,6 +90,8 @@ export function parseFrontmatter(content: string): ParsedNote {
             meta.status = typeof value === "string" ? value : undefined;
         } else if (key === "superseded_by" || key === "substituida_por") {
             meta.supersededBy = typeof value === "string" ? value : undefined;
+        } else if (key === "atualizada_por") {
+            meta.updatedBy = typeof value === "string" ? value : undefined;
         } else if (key === "tipo" || key === "type") {
             meta.kind = typeof value === "string" ? value : undefined;
         }

@@ -34,6 +34,7 @@ import { renderSection } from "./painel.js";
 import { brainHome, internalDir, isValidSlug, projectDir } from "./paths.js";
 import { getProject, listProjects } from "./projects.js";
 import { readEstado } from "./estado.js";
+import type { Relacao } from "./relacao.js";
 import type { VaultConfig } from "../vaults.js";
 
 // ---------------------------------------------------------------------------
@@ -653,14 +654,20 @@ function corpoDaNota(proposta: Proposta): string {
 }
 
 /** Grava a proposta aprovada em `decisoes/` ou `aprendizados/`, com o mesmo formato do `save_note`. */
-function gravarNota(proposta: Proposta): string | null {
+function gravarNota(proposta: Proposta, relacao?: Relacao): string | null {
     const dir = projectDir(proposta.slug);
     const config: VaultConfig = {
         sources: [dir],
         writeTo: join(dir, PASTA_POR_TIPO[proposta.tipo]),
     };
-    const salva = saveNote(proposta.slug, config, proposta.titulo, corpoDaNota(proposta));
-    return "error" in salva ? salva.error : null;
+    const salva = saveNote(proposta.slug, config, proposta.titulo, corpoDaNota(proposta), { relacao });
+    if ("error" in salva) {
+        return salva.error;
+    }
+    if (salva.aviso !== undefined) {
+        process.stderr.write(`[aviso] ${proposta.titulo}: ${salva.aviso}\n`);
+    }
+    return null;
 }
 
 /** Propostas ainda sem marca na fila, com o detalhe completo (entrada do agente revisor). */
@@ -680,7 +687,7 @@ export type AcoesPorId = Map<string, "aprovar" | "descartar">;
  * Processa `revisao-pendente.md`: `[x]` vira nota, `[-]` ou `~~riscada~~` é descartada, o resto
  * fica intacto. Com `acoes`, processa só aqueles ids (CLI `aprovar`/`descartar`) e ignora as marcas.
  */
-export function aplicarRevisao(acoes?: AcoesPorId): ResultadoAplicar {
+export function aplicarRevisao(acoes?: AcoesPorId, relacoes?: ReadonlyMap<string, Relacao>): ResultadoAplicar {
     const vazio: ResultadoAplicar = { aprovadas: [], descartadas: [], erros: [] };
     if (!existsSync(pendentePath())) {
         if (acoes !== undefined && acoes.size > 0) {
@@ -733,7 +740,7 @@ export function aplicarRevisao(acoes?: AcoesPorId): ResultadoAplicar {
                 continue;
             }
 
-            const erro = gravarNota(proposta);
+            const erro = gravarNota(proposta, relacoes?.get(linha.id));
             if (erro !== null) {
                 feito.erros.push(`${linha.id}: ${erro}`);
                 continue;

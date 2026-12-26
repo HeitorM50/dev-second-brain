@@ -23,6 +23,7 @@ import {
     type ResultadoAplicar,
 } from "./revisao.js";
 import { neutralizarDelimitadoresNaoConfiaveis } from "./sugestoes.js";
+import { isTipoRelacao, type Relacao, type TipoRelacao } from "./relacao.js";
 import { readWikiSources } from "./wiki.js";
 
 /** Teto por chamada: o revisor compara as propostas entre si, e lista longa piora isso. */
@@ -94,7 +95,13 @@ export function contextoRevisorTexto(slug: string): string {
     return neutralizarDelimitadoresNaoConfiaveis(JSON.stringify(contextoRevisor(slug), null, 2));
 }
 
-export type DecisaoAgente = { id: string; acao: "aprovar" | "descartar"; motivo: string };
+export type DecisaoAgente = {
+    id: string;
+    acao: "aprovar" | "descartar";
+    motivo: string;
+    /** Como a proposta aprovada muda a nota de `parecidaCom`, a única que o agente leu. */
+    relacao?: TipoRelacao;
+};
 
 export function validarDecisoes(
     input: unknown,
@@ -121,7 +128,16 @@ export function validarDecisoes(
             ignoradas.push(`${id}: sem motivo`); // sem motivo não há como auditar depois
         } else {
             vistos.add(id);
-            decisoes.push({ id, acao, motivo });
+            const relacao = item["relacao"];
+            // Relação inválida não derruba a decisão: só não marca nada.
+            if (relacao === undefined || relacao === null) {
+                decisoes.push({ id, acao, motivo });
+            } else if (acao === "aprovar" && isTipoRelacao(relacao)) {
+                decisoes.push({ id, acao, motivo, relacao });
+            } else {
+                ignoradas.push(`${id}: relação "${String(relacao)}" ignorada`);
+                decisoes.push({ id, acao, motivo });
+            }
         }
     }
     return { decisoes, ignoradas };
@@ -137,14 +153,21 @@ export function aplicarDecisoesDoAgente(slug: string, input: unknown, agora = ne
     const { decisoes, ignoradas } = validarDecisoes(input, new Set(pendentes.keys()));
 
     const acoes: AcoesPorId = new Map(decisoes.map((d) => [d.id, d.acao]));
-    const resultado = acoes.size > 0 ? aplicarRevisao(acoes) : { aprovadas: [], descartadas: [], erros: [] };
+    const relacoes = new Map<string, Relacao>();
+    for (const { id, relacao } of decisoes) {
+        const nota = pendentes.get(id)?.parecidaCom;
+        if (relacao === undefined) continue;
+        if (nota === undefined) ignoradas.push(`${id}: relação sem nota parecida`);
+        else relacoes.set(id, { nota, tipo: relacao });
+    }
+    const resultado = acoes.size > 0 ? aplicarRevisao(acoes, relacoes) : { aprovadas: [], descartadas: [], erros: [] };
 
     const path = registroPath();
     mkdirSync(dirname(path), { recursive: true });
     const quando = agora.toISOString();
     for (const d of decisoes) {
         const titulo = pendentes.get(d.id)?.titulo ?? "";
-        appendFileSync(path, `${quando}\t${slug}\t${d.id}\t${d.acao}\t${titulo}\t${d.motivo}\n`, "utf-8");
+        appendFileSync(path, `${quando}\t${slug}\t${d.id}\t${d.acao}\t${titulo}\t${d.motivo}${d.relacao !== undefined ? ` [${d.relacao} ${pendentes.get(d.id)?.parecidaCom ?? "?"}]` : ""}\n`, "utf-8");
     }
 
     return { ...resultado, ignoradas, semDecisao: pendentes.size - decisoes.length };
