@@ -14,6 +14,8 @@ set -euo pipefail
 raiz=$(cd "$(dirname "$0")/.." && pwd)
 brain="$raiz/bin/brain"
 claude_bin=$(command -v claude || echo "$HOME/.local/bin/claude")
+# shellcheck source=saude.sh
+source "$raiz/scripts/saude.sh"
 modelo="${BRAIN_IMPORTAR_MODELO:-haiku}"
 
 max=10
@@ -41,6 +43,18 @@ if [[ -z "$lista" ]]; then
 fi
 
 falhas=0
+# Roda em qualquer saída, inclusive quando o `set -e` interrompe no meio.
+ao_sair() {
+    local codigo=$?
+    if [[ $codigo -eq 0 ]]; then
+        registrar_saude agente-importar ok
+    else
+        registrar_saude agente-importar falha "$falhas falha(s)${motivo:+; $motivo}"
+    fi
+    exit "$codigo"
+}
+[[ $seco -eq 1 ]] || trap ao_sair EXIT
+
 while IFS=$'\t' read -r origem id; do
     echo "-- $origem $id"
     dados=$("$brain" importar contexto "$origem" "$id")
@@ -66,7 +80,7 @@ Para cada item, um objeto com:
 No máximo 5 itens. Responda APENAS com o array JSON, sem texto antes ou depois e sem bloco de código."
 
     # --tools "" desliga todas as ferramentas: o modelo só lê e responde.
-    if ! resposta=$("$claude_bin" -p --model "$modelo" --tools "" <<< "$prompt"); then
+    if ! chamar_claude -p --model "$modelo" --tools "" <<< "$prompt"; then
         echo "   falha ao chamar o modelo"; falhas=$((falhas + 1)); continue
     fi
     # Do primeiro "[" ao último "]", e precisa ser JSON válido. Senão, a conversa

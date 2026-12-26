@@ -17,6 +17,8 @@ set -euo pipefail
 raiz=$(cd "$(dirname "$0")/.." && pwd)
 brain="$raiz/bin/brain"
 claude_bin=$(command -v claude || echo "$HOME/.local/bin/claude")
+# shellcheck source=saude.sh
+source "$raiz/scripts/saude.sh"
 modelo="${BRAIN_CAIXA_MODELO:-haiku}"
 
 log_dir="${XDG_STATE_HOME:-$HOME/.local/state}/second-brain"
@@ -24,6 +26,20 @@ mkdir -p "$log_dir"
 log="$log_dir/agentes.log"
 exec >> "$log" 2>&1
 echo "== $(date '+%F %T') · caixa · $modelo"
+
+# Com `set -e` o script morre na primeira falha. O trap roda em qualquer saída, e
+# $etapa diz onde parou; o código de saída original é mantido.
+etapa="ler a caixa"
+ao_sair() {
+    local codigo=$?
+    if [ "$codigo" -eq 0 ]; then
+        registrar_saude agente-caixa ok
+    else
+        registrar_saude agente-caixa falha "falhou ao $etapa${motivo:+: $motivo}"
+    fi
+    exit "$codigo"
+}
+trap ao_sair EXIT
 
 dados=$("$brain" caixa pendentes --json)
 
@@ -46,10 +62,12 @@ Se o item já trouxer \"projeto\" ou \"prazo\" (anotados por quem registrou a id
 Responda APENAS com o array JSON, sem texto antes ou depois e sem bloco de código."
 
 # --tools "" desliga todas as ferramentas: o agente não roda comando nenhum.
-resposta=$("$claude_bin" -p --model "$modelo" --tools "" <<< "$prompt")
+etapa="classificar"
+chamar_claude -p --model "$modelo" --tools "" <<< "$prompt"
 
 # Extrai o array (do primeiro "[" ao último "]") e confere que é JSON válido
 # antes de entregar ao motor. Resposta malformada não toca no vault.
+etapa="ler a resposta do modelo"
 json=$(node -e '
 const txt = require("fs").readFileSync(0, "utf8");
 const ini = txt.indexOf("["), fim = txt.lastIndexOf("]");
@@ -59,5 +77,6 @@ if (!Array.isArray(arr)) { console.error("resposta não é um array"); process.e
 process.stdout.write(JSON.stringify(arr));
 ' <<< "$resposta")
 
+etapa="aplicar"
 "$brain" caixa aplicar <<< "$json"
 echo "== fim (ok)"
