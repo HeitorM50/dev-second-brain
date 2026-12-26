@@ -1,0 +1,3 @@
+descricao="Avisos do ciclo da reunião"
+horario="*-*-* 11,18:50"
+job() { "$BRAIN" ritual verificar; }

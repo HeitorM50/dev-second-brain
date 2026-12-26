@@ -1,0 +1,4 @@
+descricao="Estado dos projetos a partir do log dos workers"
+horario="*-*-* 06:40"
+agente=1
+job() { se_houver estado precisa; "$SCRIPTS/agente-headless.sh" estado; }

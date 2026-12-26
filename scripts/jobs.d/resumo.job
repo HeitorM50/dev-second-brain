@@ -1,0 +1,5 @@
+descricao="Resumo por e-mail"
+horario="*-*-* 12,19:00"
+# Resumo perdido não é reenviado: o da noite chegando na manhã seguinte só confunde.
+recuperar=0
+job() { "$BRAIN" resumo --enviar; }

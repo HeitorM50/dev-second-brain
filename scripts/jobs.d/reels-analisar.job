@@ -1,0 +1,6 @@
+descricao="Analisa um Reel da fila"
+horario="*-*-* 07..23:10,40"
+agente=1
+# O Whisper local usa ~840 MB sozinho.
+memoria=2G
+job() { "$BRAIN" reels analisar --max 1; }

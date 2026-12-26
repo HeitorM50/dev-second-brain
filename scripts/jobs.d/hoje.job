@@ -1,0 +1,3 @@
+descricao="Agenda e pendências de hoje no Início.md"
+horario="*-*-* 07..23:05"
+job() { "$BRAIN" hoje; }

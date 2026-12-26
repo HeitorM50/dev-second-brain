@@ -155,7 +155,7 @@ switch (op) {
   }
   case "vazio": { // ainda sobra algo do instalador no registro?
     const h = reg.hooks && Array.isArray(reg.hooks.entradas) ? reg.hooks.entradas.length : 0;
-    const resta = reg.link || reg.timer || h > 0 || ["arquivos", "automacoes", "instrucoes"].some((k) => (reg[k] || []).length > 0);
+    const resta = reg.link || reg.timer || h > 0 || ["arquivos", "automacoes", "jobs", "instrucoes"].some((k) => (reg[k] || []).length > 0);
     codigo = resta ? 1 : 0;
     break;
   }
@@ -258,15 +258,13 @@ else
 fi
 
 ORCA_RESOLVIDO="$(command -v "$ORCA_BIN" 2>/dev/null || true)"
-ORCA_UTIL=0
 if [[ -z "$ORCA_RESOLVIDO" ]]; then
-  aviso "orca não encontrado no PATH. Instale o Orca e registre o CLI (as automações dependem dele)."
+  aviso "orca não encontrado no PATH. Instale o Orca e registre o CLI (a agenda e os e-mails dependem dele)."
 elif [[ "$ORCA_RESOLVIDO" == "/usr/bin/orca" ]]; then
   # No Linux, /usr/bin/orca costuma ser o leitor de tela do GNOME, que NÃO é o Orca IDE.
   aviso "\"orca\" aponta para /usr/bin/orca, o leitor de tela do GNOME, e não para o Orca IDE. Rode com ORCA_BIN=orca-ide (ou o CLI do Orca IDE)."
 else
   ok "orca encontrado ($ORCA_RESOLVIDO)"
-  ORCA_UTIL=1
 fi
 
 # --- 2. Comando brain no PATH -----------------------------------------------------------
@@ -457,49 +455,28 @@ else
   fi
 fi
 
-# --- 7. Automações do Orca --------------------------------------------------------------
-passo "7. Automações do Orca (scripts/automations.sh; já existentes são puladas)"
-
-# Nomes das automações que o Orca tem agora, um por linha.
-nomes_orca() {
-  "$ORCA_BIN" automations list --json 2>/dev/null | node -e '
-    let t = ""; process.stdin.on("data", (d) => (t += d)).on("end", () => {
-      let p; try { p = JSON.parse(t); } catch { return; }
-      const itens = Array.isArray(p) ? p
-        : [p?.result?.automations, p?.result?.items, p?.result, p?.automations, p?.items].find(Array.isArray) ?? [];
-      for (const i of itens) if (i && typeof i.name === "string") console.log(i.name);
-    });
-  ' || true
-}
-if (( ! ORCA_UTIL )); then
-  pulado "orca indisponível" "registre depois com scripts/automations.sh (veja o aviso do passo 1)"
-elif (( MODO_TESTE )) && [[ -z "$ORCA_DEFINIDO" ]]; then
-  pulado "--home de teste" "o Orca real não é tocado (defina ORCA_BIN para testar com um falso)"
-elif (( APLICAR )); then
-  # O registro só anota as automações que ESTE instalador criou: as que já existiam com o
-  # mesmo nome (criadas por você ou por uma instalação anterior sem registro) ficam de fora.
-  esperadas="$(bash "$SCRIPT_DIR/automations.sh" --dry-run 2>/dev/null | grep -oE -- '--name [^ ]+' | sed 's/^--name //' || true)"
-  antes_orca="$(nomes_orca)"
-  if saida="$(bash "$SCRIPT_DIR/automations.sh" 2>&1)"; then
-    ok "automações registradas"
-    while IFS= read -r linha; do [[ -n "$linha" ]] && printf '        %s\n' "$linha"; done <<<"$saida"
-    depois_orca="$(nomes_orca)"
-    while IFS= read -r nome; do
-      [[ -n "$nome" ]] || continue
-      if grep -Fxq -- "$nome" <<<"$depois_orca" && ! grep -Fxq -- "$nome" <<<"$antes_orca"; then
-        reg add automacoes "$nome"
-      fi
-    done <<<"$esperadas"
-  else
-    aviso "scripts/automations.sh falhou: $saida"
-  fi
+# --- 7. Jobs agendados ------------------------------------------------------------------
+passo "7. Jobs agendados (scripts/jobs.sh: um timer do systemd por arquivo em scripts/jobs.d)"
+if (( MODO_TESTE )) && [[ -z "$SYSTEMCTL_DEFINIDO" ]]; then
+  pulado "--home de teste" "o systemd real não é tocado (defina BRAIN_SYSTEMCTL para testar com um falso)"
+elif ! command -v "$SYSTEMCTL" >/dev/null 2>&1; then
+  pulado "sem systemctl" "não há systemd de usuário aqui; os jobs não foram agendados"
 else
-  if saida="$(bash "$SCRIPT_DIR/automations.sh" --dry-run 2>&1)"; then
-    nomes="$(grep -oE -- '--name [^ ]+' <<<"$saida" | sed 's/^--name //' | paste -sd ', ' - || true)"
-    faria "registrar no Orca: ${nomes:-(nenhuma encontrada)}"
-  else
-    aviso "scripts/automations.sh --dry-run falhou: $saida"
-  fi
+  # Num teste, só o Orca falso pode ser chamado, nunca o de verdade.
+  if (( MODO_TESTE )); then export BRAIN_ORCA_SO_ESTE=1; fi
+  for arquivo_job in "$SCRIPT_DIR/jobs.d/"*.job; do
+    nome="$(basename -- "$arquivo_job" .job)"
+    ja_existia=0
+    if [[ -e "$UNIT_DIR/brain-$nome.timer" ]]; then ja_existia=1; fi
+    if (( ! APLICAR )); then
+      if (( ja_existia )); then ok "já agendado: brain-$nome"; else faria "agendar brain-$nome (e desligar o do Orca, se houver)"; fi
+    elif saida="$(BRAIN_UNIT_DIR="$UNIT_DIR" BRAIN_SYSTEMCTL="$SYSTEMCTL" "$SCRIPT_DIR/jobs.sh" instalar "$nome" 2>&1)"; then
+      if (( ! ja_existia )); then reg add jobs "$nome"; fi
+      ok "$saida"
+    else
+      aviso "$saida"
+    fi
+  done
 fi
 
 # --- 8. Instrução global das outras CLIs ------------------------------------------------
@@ -638,7 +615,7 @@ cat <<EOF
    - Celular: criar a conta do Dropbox, o plugin Remotely Save e o Atalho
      "Anotar pendência", e configurar o remoto do rclone:  docs/guias/celular.md
    - Reiniciar o Claude Code, para ele ler os hooks novos.
-   - Deixar o Orca aberto: as automações só rodam enquanto ele estiver aberto.
+   - Deixar o Orca aberto: a agenda e os e-mails passam por ele (os outros jobs não).
    - Abrir a pasta $BRAIN_HOME como vault no Obsidian.
 
   Guias:  README.md · docs/arquitetura.md · docs/guias/celular.md

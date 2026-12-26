@@ -54,11 +54,12 @@ exit 0`);
 [ "$1 $2" = "mcp list" ] && printf '%s\\n' "$FAKE_CLAUDE_MCP"
 exit 0`);
 
-    criarFalso(dirBin, "systemctl", `echo "systemctl $*" >> "$FAKE_LOG"
+    criarFalso(dirBin, "systemctl", `for unidade; do :; done
+echo "systemctl $*" >> "$FAKE_LOG"
 case "$*" in
-  *is-enabled*) [ -f "$FAKE_STATE/timer-habilitado" ] ;;
-  *"enable --now"*) touch "$FAKE_STATE/timer-habilitado" ;;
-  *"disable --now"*) rm -f "$FAKE_STATE/timer-habilitado" ;;
+  *is-enabled*) [ -f "$FAKE_STATE/ligado-$unidade" ] ;;
+  *"enable --now"*) touch "$FAKE_STATE/ligado-$unidade" ;;
+  *"disable --now"*) rm -f "$FAKE_STATE/ligado-$unidade" ;;
 esac`);
 
     // O Orca falso mantém uma "lista de automações" num arquivo, para a idempotência ser testável.
@@ -74,6 +75,9 @@ case "$1 $2" in
       sep=","
     done < "$estado"
     printf ']}}\\n' ;;
+  "automations edit")
+    # desligada = fora da lista de ligadas; o registro da chamada fica em FAKE_LOG
+    grep -vxF "\${3#id-}" "$estado" > "$estado.tmp"; mv "$estado.tmp" "$estado" ;;
   "automations create")
     shift 2
     nome=""
@@ -326,8 +330,7 @@ describe("instalador", () => {
         const depoisDaPrimeira = fotografar(home);
         const commitsAntes = commitsDoVault(join(home, "second-brain"));
         assert.ok(commitsAntes >= 1, "o vault devia ter commits");
-        const criadas = readFileSync(join(dirEstado, "automacoes"), "utf-8");
-        assert.ok(criadas.includes("brain-painel"), "a primeira execução devia registrar as automações");
+        assert.ok(depoisDaPrimeira[".config/systemd/user/brain-painel.timer"], "a primeira execução devia agendar os jobs");
 
         const segunda = rodar(INSTALAR, ["--aplicar", "--email", "alguem@exemplo.com"], extra);
         assert.equal(segunda.status, 0, segunda.saida);
@@ -335,8 +338,6 @@ describe("instalador", () => {
         // nenhum arquivo novo (nem backup), nenhum conteúdo diferente
         assert.deepEqual(fotografar(home), depoisDaPrimeira);
         assert.equal(commitsDoVault(join(home, "second-brain")), commitsAntes, "a migração repetida criou commit");
-        // automações não foram registradas de novo
-        assert.equal(readFileSync(join(dirEstado, "automacoes"), "utf-8"), criadas);
         // uma só ocorrência de cada coisa
         const bruto = readFileSync(settingsPath(), "utf-8");
         assert.equal(contar(bruto, "bin/brain hook session-start"), 1);
@@ -406,7 +407,7 @@ describe("instalador", () => {
 
             const registro = chamadas();
             assert.match(registro, /systemctl --user daemon-reload/, "as unidades devem ser carregadas mesmo assim");
-            assert.doesNotMatch(registro, /enable/);
+            assert.doesNotMatch(registro, /enable --now rclone/);
             assert.match(saida, /\[pulado: remoto "dropbox" não existe no rclone\][^\n]*docs\/guias\/celular\.md/);
             assert.ok(existsSync(join(home, ".config", "systemd", "user", "rclone-sync.timer")));
         });
@@ -419,7 +420,7 @@ describe("instalador", () => {
             );
 
             const sem = rodar(INSTALAR, ["--aplicar"], { ...instrucoes(), FAKE_RCLONE_REMOTES: "dropbox:" });
-            assert.doesNotMatch(chamadas(), /enable/, sem.saida);
+            assert.doesNotMatch(chamadas(), /enable --now rclone/, sem.saida);
 
             const com = rodar(INSTALAR, ["--aplicar"], { ...instrucoes(), FAKE_RCLONE_REMOTES: "meuremoto:" });
             assert.match(chamadas(), /enable --now rclone-sync\.timer/, com.saida);
@@ -566,7 +567,8 @@ describe("instalador", () => {
             assert.ok(!existsSync(join(home, ".config", "systemd", "user", "rclone-sync.service")));
             assert.ok(!existsSync(join(home, ".config", "second-brain", "rclone-filtros.txt")));
             assert.match(chamadas(), /systemctl --user disable --now rclone-sync\.timer/);
-            assert.equal(readFileSync(join(dirEstado, "automacoes"), "utf-8").trim(), "");
+            assert.deepEqual(readdirSync(join(home, ".config", "systemd", "user")).filter((n) => n.startsWith("brain-")), []);
+            assert.match(chamadas(), /systemctl --user disable --now brain-painel\.timer/);
 
             // instruções: o arquivo que era só nosso some; o do usuário volta ao que era
             assert.ok(!existsSync(codex));
@@ -641,17 +643,8 @@ describe("instalador", () => {
                 assert.equal(a.substituiu, false);
             }
 
-            // O total vem dos próprios scripts (cada tarefa acrescenta o seu em automations.d/),
-            // para o teste não quebrar quando surgir uma automação nova.
-            const simulacao = spawnSync("bash", [join(REPO_ROOT, "scripts", "automations.sh"), "--dry-run"], {
-                cwd: REPO_ROOT,
-                env: { ...process.env, ORCA_BIN: "echo" },
-                encoding: "utf-8",
-            });
-            const esperadas = new Set([...simulacao.stdout.matchAll(/--name (brain-[a-z-]+)/g)].map((m) => m[1]));
-            assert.ok(esperadas.size > 0, "a simulação das automações não listou nada");
-            assert.equal(reg["automacoes"].length, esperadas.size);
-            assert.ok(reg["automacoes"].includes("brain-painel"));
+            const jobs = readdirSync(join(REPO_ROOT, "scripts", "jobs.d")).map((n) => n.replace(".job", ""));
+            assert.deepEqual([...reg["jobs"]].sort(), jobs.sort());
             assert.deepEqual(reg["instrucoes"], [
                 { caminho: codex, criado: true },
                 { caminho: gemini, criado: false },
@@ -697,6 +690,7 @@ describe("instalador", () => {
             );
 
             writeFileSync(join(dirEstado, "automacoes"), "brain-painel\n");
+            writeFileSync(join(unidades(), "brain-wiki.timer"), "[Timer]\nOnCalendar=daily\n");
 
             const { paths, md, alvos } = prepararInstrucoes();
             const codex = alvos[0] as string;
@@ -713,16 +707,13 @@ describe("instalador", () => {
             assert.equal(reg["link"], undefined);
             assert.deepEqual(reg["hooks"].entradas.map((e: { evento: string }) => e.evento), ["SessionEnd"]);
             assert.equal(reg["arquivos"], undefined);
-            assert.ok(!reg["automacoes"].includes("brain-painel"));
-            // todas as automações dos scripts, menos a brain-painel, que já existia
-            const simulacao = spawnSync("bash", [join(REPO_ROOT, "scripts", "automations.sh"), "--dry-run"], {
-                cwd: REPO_ROOT,
-                env: { ...process.env, ORCA_BIN: "echo" },
-                encoding: "utf-8",
-            });
-            const total = new Set([...simulacao.stdout.matchAll(/--name (brain-[a-z-]+)/g)].map((m) => m[1])).size;
-            assert.ok(total > 1, "a simulação das automações não listou nada");
-            assert.equal(reg["automacoes"].length, total - 1);
+            assert.equal(reg["automacoes"], undefined);
+            // o timer de mesmo nome que já existia e não é nosso fica como estava
+            assert.ok(!reg["jobs"].includes("wiki"));
+            assert.ok(reg["jobs"].includes("painel"));
+            // o job do Orca com o mesmo nome é desligado, nunca apagado
+            assert.match(chamadas(), /orca automations edit/);
+            assert.doesNotMatch(chamadas(), /orca automations remove/);
             assert.ok(!(reg["instrucoes"] as { caminho: string }[]).some((i) => i.caminho === codex));
 
             const des = rodar(DESINSTALAR, ["--aplicar"], extra);
@@ -736,11 +727,7 @@ describe("instalador", () => {
                 assert.ok(existsSync(join(unidades(), u)), `${u} já existia e foi removida`);
             }
             assert.ok(existsSync(join(home, ".config", "second-brain", "rclone-filtros.txt")));
-            assert.equal(
-                readFileSync(join(dirEstado, "automacoes"), "utf-8").trim(),
-                "brain-painel",
-                "só a automação preexistente deve sobrar",
-            );
+            assert.deepEqual(readdirSync(unidades()).filter((n) => n.startsWith("brain-")), ["brain-wiki.timer"]);
             assert.equal(readFileSync(codex, "utf-8"), comBloco, "o arquivo que já tinha o bloco foi alterado");
             // o timer foi habilitado pelo instalador, então ele (e só ele) é desligado
             assert.match(chamadas(), /disable --now rclone-sync\.timer/);

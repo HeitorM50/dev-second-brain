@@ -1,0 +1,4 @@
+descricao="Triagem das conversas importadas"
+horario="*-*-* 20:15"
+agente=1
+job() { se_houver importar pendentes; "$SCRIPTS/importar-headless.sh" --max 10; }

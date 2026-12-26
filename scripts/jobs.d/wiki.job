@@ -1,0 +1,4 @@
+descricao="Página de síntese por projeto"
+horario="*-*-* 07:00"
+agente=1
+job() { se_houver wiki precisa; "$SCRIPTS/agente-headless.sh" wiki; }

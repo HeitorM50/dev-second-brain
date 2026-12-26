@@ -1,0 +1,4 @@
+descricao="Escreve o roadmap da semana depois da reunião"
+horario="*-*-* 07:30"
+agente=1
+job() { se_houver ritual precisa-roadmap; "$SCRIPTS/agente-headless.sh" roadmap; }

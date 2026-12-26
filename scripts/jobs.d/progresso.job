@@ -1,0 +1,4 @@
+descricao="Marca no roadmap da semana o que commits e log provam"
+horario="*-*-* 06:50"
+agente=1
+job() { se_houver progresso precisa; "$SCRIPTS/agente-headless.sh" progresso; }

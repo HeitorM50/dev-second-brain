@@ -1,0 +1,10 @@
+descricao="Caixa de entrada: busca o que veio do celular e classifica"
+horario="*-*-* 07..23:00/30"
+agente=1
+job() {
+    # Sem rede, estes dois falham e a caixa local ainda pode ter novidade.
+    "$BRAIN" caixa sincronizar || true
+    "$BRAIN" reels importar || true
+    se_houver caixa tem-novidade
+    "$SCRIPTS/caixa-headless.sh"
+}

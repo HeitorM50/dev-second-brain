@@ -101,16 +101,18 @@ Depois de instalado, você não dispara nada disto:
 | Hook de **início** de sessão | ao abrir o Claude Code num projeto registrado | injeta o `estado.md` e as propostas pendentes |
 | Hook de **fim** de sessão | ao fechar a sessão | grava o log do dia e reescreve o `estado.md` |
 | `brain-painel` | todo dia às 07:00 | regenera as seções automáticas do `Início.md` |
-| `brain-hoje` | todo dia às 07:05 | agenda de hoje e amanhã no painel |
+| `brain-hoje` | de hora em hora, das 07:05 às 23:05 | agenda de hoje e amanhã no painel |
 | `brain-caixa` | a cada 30 min, das 7h às 23h, se houver pendência nova | classifica a caixa; cria evento se tiver data |
 | `brain-revisao-propor` | todo dia às 20:00, se houver log novo | propõe decisões e aprendizados |
 | `brain-revisao-aplicar` | a cada 15 min | grava as propostas que você marcou `[x]` |
-| `brain-roadmap` | todo dia às 07:10; só age depois da reunião do projeto | rascunha o roadmap da semana |
+| `brain-roadmap` | todo dia às 07:30; só age depois da reunião do projeto | rascunha o roadmap da semana |
+| `brain-progresso` | todo dia às 06:50, se houver commit ou log novo | marca no roadmap o que foi feito, com a prova |
+| `brain-backup` | todo dia às 21:30 | cópia do vault com o histórico no Dropbox (7 últimas) |
 | `brain-ritual-verificar` | 11:50 e 18:50 | põe na fila a cutucada (projeto parado no meio do ciclo) ou o resumo da véspera |
 | `brain-resumo` | 12:00 e 19:00 | envia **um** e-mail com a fila, só se houver ação |
 | `rclone-sync.timer` (systemd) | a cada 5 min | sincroniza o vault com o Dropbox, ponte para o iPhone |
 
-As `brain-*` são **automações do Orca**: rodam enquanto o Orca estiver aberto. Cada uma tem um *precheck*, um teste rápido que decide se o agente precisa mesmo acordar. Os jobs sem agente (painel, resumo, hoje) rodam inteiros dentro do precheck, sem gastar cota do modelo. O motivo dessa escolha está em [`docs/arquitetura.md`](docs/arquitetura.md), seção 5.
+Os `brain-*` são **timers do systemd** do seu usuário, um arquivo por job em `scripts/jobs.d/`. Cada um confere primeiro se há novidade e só então acorda o agente, que roda sem aba e sem ferramentas. O que o notebook perdeu desligado roda quando ele liga (menos o resumo por e-mail). `scripts/jobs.sh listar` mostra todos; `journalctl --user -u brain-painel` mostra o que um deles fez. O motivo dessa escolha está em [`docs/arquitetura.md`](docs/arquitetura.md), seção 5.
 
 ## Instalação
 
@@ -121,7 +123,7 @@ As `brain-*` são **automações do Orca**: rodam enquanto o Orca estiver aberto
 | `node` e `git` | rodar o motor e versionar o vault | `sudo pacman -S nodejs npm git` |
 | `ollama` + modelo `bge-m3` | transformar texto em vetor (busca) | `ollama pull bge-m3`. Sem ele a busca cai para o plano B, por palavras |
 | `rclone` | sincronizar o vault com o celular | `sudo pacman -S rclone` |
-| `orca` | agendar as automações | instale o Orca e registre o CLI no PATH |
+| `orca` | agenda do Google e envio de e-mail | instale o Orca e registre o CLI no PATH |
 | `claude` | os hooks e o servidor MCP | instale o Claude Code |
 
 O instalador **confere** tudo isso, mas **não instala nada**: o que faltar vira um aviso com o comando para você rodar.
@@ -157,7 +159,7 @@ O que ele faz, em ordem (cada passo imprime `[ok]`, `[faria]`, `[pulado: motivo]
 | 4 | E-mail | com `--email`, grava o destinatário em `~/second-brain/.brain/config.json`. **O e-mail nunca vai para o repositório** |
 | 5 | Hooks do Claude Code | **mescla** os hooks do brain no `~/.claude/settings.json`, preservando as entradas existentes |
 | 6 | Sincronização | copia as unidades do systemd e **só habilita o timer se o remoto do rclone existir** |
-| 7 | Automações | registra as `brain-*` no Orca (as que já existem são puladas) |
+| 7 | Jobs agendados | cria e liga os timers `brain-*`; se houver um job de mesmo nome no Orca, desliga-o sem apagar |
 | 8 | Outras CLIs | escreve um bloco entre marcadores na instrução global de cada CLI listada em `scripts/install/agents-global.paths`, sem tocar no resto do arquivo |
 | 9 | MCP | confere se o `dev-second-brain` está no Claude Code; se não, imprime o comando para registrar |
 | 10 | Resumo | o que foi feito e o que falta você fazer à mão |
@@ -168,7 +170,7 @@ O que ele faz, em ordem (cada passo imprime `[ok]`, `[faria]`, `[pulado: motivo]
 
 1. **Ligar o celular** (uma vez): criar o Dropbox, instalar o Remotely Save no Obsidian do iPhone, criar o Atalho "Anotar pendência" e configurar o remoto do `rclone`. Passo a passo em [`docs/guias/celular.md`](docs/guias/celular.md). Depois rode `scripts/install.sh --aplicar` de novo para o timer do sync ser habilitado.
 2. **Reiniciar o Claude Code**, para ele ler os hooks novos.
-3. **Deixar o Orca aberto**: as automações só rodam enquanto ele estiver aberto.
+3. **Deixar o Orca aberto**: agenda e e-mail passam por ele. Os outros jobs não dependem disso.
 4. **Abrir `~/second-brain` como vault no Obsidian.**
 5. **Registrar o servidor MCP**, se o passo 9 avisar. O comando que ele imprime é este:
 
@@ -255,7 +257,7 @@ npm test            # a suíte inteira
 |---|---|
 | `BRAIN_HOME` | onde fica o vault (padrão `~/second-brain`). **Todo teste usa uma pasta temporária** |
 | `BRAIN_HOOKS_DISABLED=1` | desliga os hooks (usado internamente para o resumo da sessão não disparar outro hook) |
-| `ORCA_BIN` | o executável do Orca usado pelas automações (padrão `orca`) |
+| `ORCA_BIN` | o executável do Orca que o instalador consulta para desligar os jobs antigos (padrão `orca`) |
 
 ### Se algo der errado
 
@@ -264,7 +266,7 @@ npm test            # a suíte inteira
 | O painel mostra um job com falha ou desatualizado | veja `~/second-brain/.brain/saude.json` e rode o comando do job à mão (`brain painel`, `brain caixa pendentes`, ...) |
 | A busca responde "por palavras" e avisa | o Ollama está parado ou sem o `bge-m3`: `sudo systemctl start ollama` e `ollama pull bge-m3` |
 | Sessão aberta e o estado não apareceu | a pasta não é de um projeto registrado (`brain projetos`), ou o Claude Code não foi reiniciado depois da instalação |
-| Nenhuma automação rodou | o Orca precisa estar aberto; confira em `orca automations list` |
+| Um job não rodou | `scripts/jobs.sh listar`; depois `journalctl --user -u brain-<job>` |
 | O celular não sincroniza | `systemctl --user status rclone-sync.service` e o guia [`docs/guias/celular.md`](docs/guias/celular.md) |
 | Quer voltar atrás | `scripts/desinstalar.sh --aplicar`; os backups `.bak-<data>` ficam ao lado dos arquivos alterados |
 

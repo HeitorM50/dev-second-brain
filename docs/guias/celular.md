@@ -251,7 +251,7 @@ Como o atalho se chama **Anotar pendência**, a Siri já reconhece o nome automa
    ./bin/brain caixa pendentes --json
    ```
 
-5. **Aguarde a automação `brain-caixa`** (roda a cada 30 min entre 7h e 23h no Orca) ou rode uma vez pela interface do Orca:
+5. **Aguarde o job `brain-caixa`** (a cada 30 min, das 7h às 23h) ou rode agora com `systemctl --user start brain-caixa`:
    - Confira `~/second-brain/pendencias.md` (o item aparece na seção do projeto ou em `## Pessoal`).
    - Confira o **Google Calendar** (o evento de amanhã às 10h deve aparecer).
    - Rode `./bin/brain hoje` e abra `~/second-brain/Início.md` para ver a seção **Hoje** preenchida.

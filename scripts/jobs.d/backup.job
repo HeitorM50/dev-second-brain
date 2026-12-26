@@ -1,0 +1,4 @@
+descricao="Cópia do vault com o histórico no Dropbox"
+horario="*-*-* 21:30"
+rede=1
+job() { "$SCRIPTS/backup-vault.sh"; }

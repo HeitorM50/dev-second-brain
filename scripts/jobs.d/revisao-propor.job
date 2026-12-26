@@ -1,0 +1,4 @@
+descricao="Propõe notas a partir do log"
+horario="*-*-* 20:00"
+agente=1
+job() { se_houver revisar tem-novidade; "$SCRIPTS/agente-headless.sh" revisao; }

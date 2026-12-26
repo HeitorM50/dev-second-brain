@@ -1,0 +1,4 @@
+descricao="Agente revisor decide a fila de propostas"
+horario="*-*-* 08,20:45"
+agente=1
+job() { se_houver revisar fila; "$SCRIPTS/agente-headless.sh" revisor; }

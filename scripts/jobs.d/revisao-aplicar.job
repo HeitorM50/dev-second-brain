@@ -1,0 +1,3 @@
+descricao="Grava no vault as propostas aprovadas"
+horario="*-*-* *:00/15"
+job() { "$BRAIN" revisar aplicar; }

@@ -1,0 +1,4 @@
+descricao="Sugestões da semana por projeto"
+horario="Mon *-*-* 07:50"
+agente=1
+job() { se_houver sugestoes precisa; "$SCRIPTS/agente-headless.sh" sugestoes; }

@@ -110,7 +110,7 @@ switch (op) {
   }
   case "vazio": { // ainda sobra algo do instalador no registro?
     const h = reg.hooks && Array.isArray(reg.hooks.entradas) ? reg.hooks.entradas.length : 0;
-    const resta = reg.link || reg.timer || h > 0 || ["arquivos", "automacoes", "instrucoes"].some((k) => (reg[k] || []).length > 0);
+    const resta = reg.link || reg.timer || h > 0 || ["arquivos", "automacoes", "jobs", "instrucoes"].some((k) => (reg[k] || []).length > 0);
     codigo = resta ? 1 : 0;
     break;
   }
@@ -311,13 +311,36 @@ if (( APLICAR && removeu_arquivo && PODE_SYSTEMCTL )); then
   "$SYSTEMCTL" --user daemon-reload >/dev/null 2>&1 || true
 fi
 
-# --- 7. Automações do Orca --------------------------------------------------------------
-passo "7. Automações do Orca (remove só as que o instalador criou)"
+# --- 7a. Jobs agendados -----------------------------------------------------------------
+passo "7. Jobs agendados (só os timers que o instalador criou)"
+if (( SEM_REGISTRO )); then
+  jobs_registrados="$(for f in "$UNIT_DIR"/brain-*.timer; do [[ -e "$f" ]] && basename -- "$f" .timer | sed 's/^brain-//'; done || true)"
+else
+  jobs_registrados="$(reg tsv jobs)"
+fi
+if [[ -z "$jobs_registrados" ]]; then
+  ok "o instalador não agendou nenhum job; nada a remover"
+elif (( ! PODE_SYSTEMCTL )); then
+  pulado "sem systemctl utilizável" "os timers brain-* não foram desligados"
+else
+  while IFS= read -r nome; do
+    if (( ! APLICAR )); then
+      faria "desligar e remover o timer brain-$nome"
+    elif saida="$(BRAIN_UNIT_DIR="$UNIT_DIR" BRAIN_SYSTEMCTL="$SYSTEMCTL" "$SCRIPT_DIR/jobs.sh" remover "$nome" 2>&1)"; then
+      reg del jobs - "$nome"
+      ok "${saida:-brain-$nome já não existia}"
+    else
+      aviso "$saida"
+    fi
+  done <<<"$jobs_registrados"
+fi
+
+# --- 7b. Automações do Orca --------------------------------------------------------------
+passo "7b. Automações do Orca de instalações antigas (só as que o instalador criou)"
 ORCA_RESOLVIDO="$(command -v "$ORCA_BIN" 2>/dev/null || true)"
 
 if (( SEM_REGISTRO )); then
-  automacoes_registradas="$(ORCA_BIN="$ORCA_BIN" bash "$SCRIPT_DIR/automations.sh" --dry-run 2>/dev/null \
-    | grep -oE -- '--name [^ ]+' | sed 's/^--name //' || true)"
+  automacoes_registradas="$(for f in "$SCRIPT_DIR/jobs.d/"*.job; do echo "brain-$(basename -- "$f" .job)"; done)"
 else
   automacoes_registradas="$(reg tsv automacoes)"
 fi

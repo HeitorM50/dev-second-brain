@@ -1,0 +1,4 @@
+descricao="Avalia para que projeto um Reel serve"
+horario="*-*-* 07..23:20,50"
+agente=1
+job() { "$BRAIN" reels avaliar --max 1; }

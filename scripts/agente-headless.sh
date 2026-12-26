@@ -186,7 +186,10 @@ falhou() {
 # Roda em qualquer saída, inclusive se o job for morto no meio.
 ao_sair() {
     local codigo=$?
-    [ "$codigo" -eq 0 ] || falhou "${motivo:-parou antes de terminar}"
+    # Código 1 com falha já contada é o fim normal de uma rodada com problema.
+    if [ "$codigo" -gt 1 ] || { [ "$codigo" -eq 1 ] && [ "$falhas" -eq 0 ]; }; then
+        falhou "${motivo:-parou antes de terminar}"
+    fi
     # Sem projeto nenhum na rodada não há o que afirmar: a Saúde fica como estava.
     if [ -z "$seco" ] && [ -n "$slugs" ]; then
         if [ "$falhas" -gt 0 ]; then
@@ -234,4 +237,5 @@ $ctx
 done
 
 echo "== fim ($falhas falha(s))"
-exit 0
+# Quem agenda precisa saber: com 0 aqui, o systemd mostraria sucesso.
+exit $((falhas > 0))
