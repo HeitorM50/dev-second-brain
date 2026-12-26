@@ -8,11 +8,11 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { estadoPodeReceber, gravarCarimboEstado, lerCarimbos, readEstado, writeEstado } from "./estado.js";
+import { estadoEhDoSistema, estadoPodeReceber, gravarCarimboEstado, lerCarimbos, readEstado, writeEstado } from "./estado.js";
 import { commitVault } from "./git.js";
 import { withLockSync } from "./lock.js";
 import { internalDir } from "./paths.js";
-import { getProject, listProjects, type Project } from "./projects.js";
+import { buildEstadoModelo, getProject, listProjects, type Project } from "./projects.js";
 import { lerEntradasLog, type EntradaLog } from "./revisao.js";
 import { neutralizarDelimitadoresNaoConfiaveis } from "./sugestoes.js";
 
@@ -56,14 +56,22 @@ function exigirProjeto(slug: string): Project {
     return project;
 }
 
-/** Projetos com log mais novo que o estado. Estado escrito à mão, sem carimbo, fica de fora. */
+/** Projeto novo, nunca atualizado, ou estado que o próprio sistema escreveu. À mão, não. */
+function podeReescrever(project: Project, estado: string): boolean {
+    return estado.trim() === "" || estado.trim() === buildEstadoModelo(project.nome).trim()
+        || estadoEhDoSistema(project.slug);
+}
+
+/** Projetos com log mais novo que o estado. Estado escrito ou editado à mão fica de fora. */
 export function projetosComEstadoAtrasado(max = MAX_PROJETOS_POR_RODADA): string[] {
     return listProjects()
         .filter((project) => project.status !== "arquivado")
         .filter((project) => {
             const ultima = lerEntradasLog(project.slug).at(-1);
+            const estado = readEstado(project.slug) ?? "";
             return ultima !== undefined
-                && estadoPodeReceber(project, readEstado(project.slug) ?? "", instante(ultima));
+                && estadoPodeReceber(project, estado, instante(ultima))
+                && podeReescrever(project, estado);
         })
         .map((project) => project.slug)
         .slice(0, max);

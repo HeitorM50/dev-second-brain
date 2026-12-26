@@ -87,6 +87,23 @@ describe("estado.md a partir do log", () => {
         assert.deepEqual(projetosComEstadoAtrasado(), ["lab"]);
     });
 
+    it("estado com carimbo, mas editado à mão depois, não é tocado", () => {
+        log("worker #1", "03:51");
+        contextoEstado("lab");
+        gravarEstadoDoLog("lab", NOVO);
+        writeEstado("lab", NOVO.replace("Festa pronta", "Anotei isto à mão"));
+        log("worker #2", "05:00");
+        assert.deepEqual(projetosComEstadoAtrasado(), []);
+    });
+
+    it("sem edição à mão, o log seguinte volta a deixar o projeto atrasado", () => {
+        log("worker #1", "03:51");
+        contextoEstado("lab");
+        gravarEstadoDoLog("lab", NOVO);
+        log("worker #2", "05:00");
+        assert.deepEqual(projetosComEstadoAtrasado(), ["lab"]);
+    });
+
     it("se uma sessão reescreveu o estado no meio, a versão dela vence", () => {
         log("worker #1", "03:51");
         contextoEstado("lab");

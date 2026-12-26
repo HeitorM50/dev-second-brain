@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { internalDir, projectDir } from "./paths.js";
@@ -74,9 +75,42 @@ export function lerCarimbos(): Record<string, string> {
     }
 }
 
+function caminhoHashes(): string {
+    return join(internalDir(), "estado-hash.json");
+}
+
+function hashEstado(slug: string): string {
+    return createHash("sha256").update(readEstado(slug) ?? "").digest("hex");
+}
+
+function lerHashes(): Record<string, string> {
+    try {
+        const dados: unknown = JSON.parse(readFileSync(caminhoHashes(), "utf-8"));
+        return typeof dados === "object" && dados !== null ? (dados as Record<string, string>) : {};
+    } catch {
+        return {};
+    }
+}
+
+/** Impressão digital do estado que o sistema acabou de gravar. */
+function gravarHashEstado(slug: string): void {
+    mkdirSync(internalDir(), { recursive: true });
+    const hashes = { ...lerHashes(), [slug]: hashEstado(slug) };
+    writeFileSync(caminhoHashes(), `${JSON.stringify(hashes, null, 2)}\n`, "utf-8");
+}
+
+/**
+ * O estado atual é exatamente o que o sistema gravou por último? Se não for (ou se não há
+ * registro), alguém editou à mão, e um job automático não deve reescrever.
+ */
+export function estadoEhDoSistema(slug: string): boolean {
+    return lerHashes()[slug] === hashEstado(slug);
+}
+
 export function gravarCarimboEstado(slug: string, quando: Date): void {
     const carimbos = lerCarimbos();
     carimbos[slug] = quando.toISOString();
+    gravarHashEstado(slug);
     mkdirSync(internalDir(), { recursive: true });
     writeFileSync(caminhoCarimbos(), `${JSON.stringify(carimbos, null, 2)}\n`, "utf-8");
 }
