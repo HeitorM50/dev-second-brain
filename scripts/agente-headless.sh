@@ -13,12 +13,12 @@
 # O agente não executa comando nenhum: não há heredoc para o filtro de
 # permissões barrar, nem risco de ele mexer onde não deve.
 #
-# Uso: agente-headless.sh revisao|revisor|roadmap|sugestoes|wiki
+# Uso: agente-headless.sh revisao|revisor|roadmap|sugestoes|wiki|estado
 #      agente-headless.sh <tarefa> --seco <slug>   (teste: força o projeto e
 #                                                   imprime o resultado sem salvar)
 set -uo pipefail
 
-tarefa=${1:?"uso: agente-headless.sh revisao|revisor|roadmap|sugestoes|wiki [--seco <slug>]"}
+tarefa=${1:?"uso: agente-headless.sh revisao|revisor|roadmap|sugestoes|wiki|estado [--seco <slug>]"}
 seco=""
 [ "${2:-}" = "--seco" ] && seco=${3:?"--seco precisa de um slug"}
 
@@ -105,6 +105,23 @@ Regras:
   tema, as decisões vigentes e o que foi descartado. Sem título H1 no corpo.
 Responda APENAS com um array JSON, no formato:
 [{"tema": "slug-a-z0-9-hifen", "titulo": "Título legível", "corpo": "markdown", "fontes": ["key", ...]}]'
+        ;;
+    estado)
+        # Para projetos tocados só por workers/outras CLIs (ver src/vault/estado-log.ts).
+        listar=(estado precisa); contexto=(estado contexto); salvar=(estado gravar)
+        modelo=haiku; formato=md
+        instrucao='Você mantém o estado.md de um projeto do Heitor, que a próxima sessão lê para retomar
+o trabalho. Reescreva o ESTADO ATUAL incorporando o LOG NOVO abaixo.
+Regras:
+- no máximo 30 linhas curtas; o log mais recente vale mais que o antigo;
+- mantenha o que continua valendo e remova o que o log mostra resolvido;
+- não invente: se o log não diz o próximo passo, escreva "- (o log não indica)";
+- frases do modelo inicial ("Projeto recém-registrado", "Definir o primeiro foco de trabalho") saem.
+Responda APENAS com o markdown, sem bloco de código, exatamente com estes títulos:
+# Estado — <nome do projeto>
+## Onde parei
+## Próximo passo
+## Em aberto'
         ;;
     *)
         echo "tarefa desconhecida: $tarefa" >&2

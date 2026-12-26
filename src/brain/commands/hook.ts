@@ -11,13 +11,14 @@ import {
     writeFileSync,
 } from "node:fs";
 import { join, resolve } from "node:path";
+import { dataLocal } from "../../datas.js";
 import { recordHealth } from "../../health.js";
-import { readEstado, writeEstado } from "../../vault/estado.js";
+import { estadoPodeReceber, gravarCarimboEstado, readEstado, writeEstado } from "../../vault/estado.js";
 import { commitVault } from "../../vault/git.js";
 import { appendLog } from "../../vault/log.js";
 import { brainHome, internalDir } from "../../vault/paths.js";
 import { podeSerProjeto, projetoDaSessao } from "../../vault/descoberta.js";
-import { buildEstadoModelo, type Project, projectForPath } from "../../vault/projects.js";
+import { type Project, projectForPath } from "../../vault/projects.js";
 import { withLock } from "../../vault/lock.js";
 import { lerTranscript, type TranscriptResumo } from "../../vault/transcript.js";
 
@@ -358,43 +359,6 @@ function rodarModelo(prompt: string): { ok: true; saida: string } | { ok: false;
 }
 
 /**
- * Carimbo do estado: horário da sessão que gerou o `estado.md` atual de cada projeto,
- * em `.brain/estado-carimbo.json`. Permite à recuperação saber se tem a foto mais nova.
- */
-function caminhoCarimbos(): string {
-    return join(internalDir(), "estado-carimbo.json");
-}
-
-function lerCarimbos(): Record<string, string> {
-    try {
-        const dados: unknown = JSON.parse(readFileSync(caminhoCarimbos(), "utf-8"));
-        return typeof dados === "object" && dados !== null ? (dados as Record<string, string>) : {};
-    } catch {
-        return {};
-    }
-}
-
-function gravarCarimboEstado(slug: string, quando: Date): void {
-    const carimbos = lerCarimbos();
-    carimbos[slug] = quando.toISOString();
-    mkdirSync(internalDir(), { recursive: true });
-    writeFileSync(caminhoCarimbos(), `${JSON.stringify(carimbos, null, 2)}\n`, "utf-8");
-}
-
-/**
- * Uma sessão recuperada pode reescrever o estado? Sim se ele ainda é o modelo vazio
- * (projeto recém-descoberto) ou se a sessão é mais nova que a que gerou o estado.
- * Sem carimbo e com conteúdo: não — não dá para saber de quando ele é.
- */
-function estadoPodeReceber(project: Project, estadoAtual: string, sessao: Date): boolean {
-    if (estadoAtual.trim() === buildEstadoModelo(project.nome).trim() || estadoAtual.trim() === "") {
-        return true;
-    }
-    const carimbo = lerCarimbos()[project.slug];
-    return carimbo !== undefined && sessao.getTime() > new Date(carimbo).getTime();
-}
-
-/**
  * Parte do `--processar` que roda sob a trava do projeto: relê o estado, chama o modelo,
  * grava log e estado e commita. Relemos o estado AQUI DENTRO para que duas sessões que
  * terminam juntas se enfileirem, e a segunda parta do estado já atualizado pela primeira.
@@ -431,7 +395,7 @@ function resumirSessao(project: Project, conversa: string, recuperadaDe?: Date):
             writeEstado(project.slug, `${estado}\n`);
             gravarCarimboEstado(project.slug, recuperadaDe);
         }
-        const dia = recuperadaDe.toISOString().slice(0, 10);
+        const dia = dataLocal(recuperadaDe);
         commitVault(`sessão(${project.slug}): ${atualizaEstado ? "log e estado" : "log"} recuperado de ${dia}`);
         recordHealth(COMPONENTE_SAUDE, true);
         return 0;

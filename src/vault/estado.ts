@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { projectDir } from "./paths.js";
+import { internalDir, projectDir } from "./paths.js";
+import { buildEstadoModelo, type Project } from "./projects.js";
 
 export const ESTADO_MAX_LINHAS = 40;
 
@@ -54,4 +55,41 @@ export function writeEstado(slug: string, markdown: string): void {
         }
         throw error;
     }
+}
+
+/**
+ * Carimbo do estado: horário da sessão que gerou o `estado.md` atual de cada projeto,
+ * em `.brain/estado-carimbo.json`. Permite à recuperação saber se tem a foto mais nova.
+ */
+function caminhoCarimbos(): string {
+    return join(internalDir(), "estado-carimbo.json");
+}
+
+export function lerCarimbos(): Record<string, string> {
+    try {
+        const dados: unknown = JSON.parse(readFileSync(caminhoCarimbos(), "utf-8"));
+        return typeof dados === "object" && dados !== null ? (dados as Record<string, string>) : {};
+    } catch {
+        return {};
+    }
+}
+
+export function gravarCarimboEstado(slug: string, quando: Date): void {
+    const carimbos = lerCarimbos();
+    carimbos[slug] = quando.toISOString();
+    mkdirSync(internalDir(), { recursive: true });
+    writeFileSync(caminhoCarimbos(), `${JSON.stringify(carimbos, null, 2)}\n`, "utf-8");
+}
+
+/**
+ * Uma sessão recuperada pode reescrever o estado? Sim se ele ainda é o modelo vazio
+ * (projeto recém-descoberto) ou se a sessão é mais nova que a que gerou o estado.
+ * Sem carimbo e com conteúdo: não — não dá para saber de quando ele é.
+ */
+export function estadoPodeReceber(project: Project, estadoAtual: string, sessao: Date): boolean {
+    if (estadoAtual.trim() === buildEstadoModelo(project.nome).trim() || estadoAtual.trim() === "") {
+        return true;
+    }
+    const carimbo = lerCarimbos()[project.slug];
+    return carimbo !== undefined && sessao.getTime() > new Date(carimbo).getTime();
 }

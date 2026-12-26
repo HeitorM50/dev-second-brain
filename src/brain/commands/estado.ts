@@ -1,6 +1,7 @@
 import { readEstado, writeEstado } from "../../vault/estado.js";
 import { commitVault } from "../../vault/git.js";
 import { projetoDaSessao } from "../../vault/descoberta.js";
+import { contextoEstado, gravarEstadoDoLog, projetosComEstadoAtrasado } from "../../vault/estado-log.js";
 import { getProject, projectForPath } from "../../vault/projects.js";
 
 export const description = "Exibe ou atualiza (via --set e stdin) o estado.md de um projeto.";
@@ -11,6 +12,10 @@ function printUsage(stream: NodeJS.WriteStream): void {
             "Uso:",
             "  brain estado [slug]",
             "  brain estado <slug> --set   (lê o novo estado do stdin)",
+            "Job diário (log de workers → estado):",
+            "  brain estado precisa          (slugs com log mais novo que o estado; exit 1 se nenhum)",
+            "  brain estado contexto <slug>  (estado atual e log novo, para o modelo)",
+            "  brain estado gravar <slug>    (lê do stdin, confere as seções e grava)",
             "",
         ].join("\n"),
     );
@@ -28,6 +33,27 @@ export async function run(args: string[]): Promise<number> {
     if (args.includes("--help") || args.includes("-h")) {
         printUsage(process.stdout);
         return 0;
+    }
+
+    // Com um segundo argumento (ou `precisa` sozinho) é o job; senão, a palavra é um slug.
+    const [sub, alvo] = args;
+    if (sub === "precisa" && args.length === 1) {
+        const slugs = projetosComEstadoAtrasado();
+        process.stdout.write(slugs.map((s) => `${s}\n`).join(""));
+        return slugs.length > 0 ? 0 : 1;
+    }
+    if ((sub === "contexto" || sub === "gravar") && alvo !== undefined && !alvo.startsWith("-")) {
+        try {
+            if (sub === "contexto") {
+                process.stdout.write(`${contextoEstado(alvo)}\n`);
+            } else if (!gravarEstadoDoLog(alvo, await readStdin())) {
+                process.stdout.write(`${alvo}: uma sessão atualizou o estado antes; mantive a versão dela.\n`);
+            }
+            return 0;
+        } catch (error) {
+            process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+            return 1;
+        }
     }
 
     let slug: string | undefined;
