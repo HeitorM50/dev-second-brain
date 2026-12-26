@@ -62,6 +62,8 @@ export type OpcoesNota = {
     relacao?: Relacao | undefined;
     /** `AAAA-MM-DD` em que vale repensar a decisão. */
     revisarEm?: string | undefined;
+    /** Lição que vale para qualquer projeto. */
+    geral?: boolean | undefined;
 };
 
 export type SaveNoteError = { error: string };
@@ -78,7 +80,7 @@ export function saveNote(
     content: string,
     opcoes: OpcoesNota = {},
 ): SavedNote | SaveNoteError {
-    const { relacao, revisarEm } = opcoes;
+    const { relacao, revisarEm, geral } = opcoes;
     if (revisarEm !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(revisarEm)) {
         return { error: `Data de revisão inválida: "${revisarEm}". Use AAAA-MM-DD.` };
     }
@@ -112,6 +114,7 @@ export function saveNote(
         `projeto: ${vault}`,
         "status: ativo",
         ...(revisarEm !== undefined ? [`revisar_em: ${revisarEm}`] : []),
+        ...(geral === true ? ["geral: true"] : []),
         "---",
         "",
     ].join("\n");

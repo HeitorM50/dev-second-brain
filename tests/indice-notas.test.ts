@@ -67,6 +67,36 @@ describe("índice de títulos na abertura da sessão", () => {
     });
 });
 
+describe("lições gerais", () => {
+    function licao(slug: string, nome: string, titulo: string, extra = "geral: true"): void {
+        const dir = join(vault, "projetos", slug);
+        mkdirSync(join(dir, "aprendizados"), { recursive: true });
+        writeFileSync(join(dir, "projeto.md"), `---\nnome: ${slug}\nrepo: /tmp/${slug}\nstatus: ativo\nritmo: semanal\n---\n`);
+        writeFileSync(join(dir, "aprendizados", nome), `---\ndata: 2026-12-01\n${extra}\n---\n\n# ${titulo}\n`);
+    }
+
+    it("a marcada aparece nos outros projetos com a origem; a comum, não", () => {
+        licao("site", "a.md", "opacity:0 some sem JS");
+        licao("site", "b.md", "Hero do site usa três camadas", "status: ativo");
+        licao("app", "c.md", "Lição do app");
+        const noApp = indiceNotas("app", 5000) ?? "";
+        assert.match(noApp, /qualquer projeto[\s\S]*- opacity:0 some sem JS \(site\)/);
+        assert.doesNotMatch(noApp, /três camadas/);
+        assert.equal(noApp.split("Lição do app").length, 2, "a do próprio projeto não se repete");
+        assert.match(indiceNotas("novo", 5000) ?? "", /opacity:0/, "projeto sem nota também recebe");
+    });
+
+    it("no máximo 15, e o teto total continua valendo", () => {
+        for (let i = 0; i < 20; i++) licao("site", `n${i}.md`, `Lição ${i}`);
+        assert.equal(indiceNotas("app", 5000)?.match(/^- /gm)?.length, 15);
+        for (let i = 0; i < 60; i++) nota(`decisoes/n${i}.md`, `Decisão ${i} com um título bem comprido`);
+        const texto = indiceNotas("app", 2_500) ?? "";
+        assert.ok(texto.length <= 2_500, String(texto.length));
+        assert.match(texto, /Decisão \d+/);
+        assert.match(texto, /\(site\)/);
+    });
+});
+
 describe("contagem de leituras", () => {
     it("conta os últimos 30 dias, sem guardar o texto da pergunta", () => {
         registrarLeitura("app", "outro", new Date("2026-10-01T10:00:00Z"));

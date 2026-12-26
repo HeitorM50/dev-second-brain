@@ -10,11 +10,15 @@ import { join } from "node:path";
 
 import { isSuperseded, parseFrontmatter } from "../frontmatter.js";
 import { projectDir } from "./paths.js";
+import { listProjects } from "./projects.js";
 
 const PASTAS = ["decisoes", "aprendizados"];
 const MAX_TITULO = 160;
+const MAX_GERAIS = 15;
+/** Reserva para as lições gerais: sem ela, um projeto com muitas notas as deixaria sempre de fora. */
+const ESPACO_GERAIS = 1_800;
 
-type Titulo = { data: string; titulo: string };
+type Titulo = { data: string; titulo: string; geral: boolean };
 
 /** Título é dado: vira uma linha curta, sem `<` nem `>` para não imitar marcação do contexto. */
 function limpar(titulo: string): string {
@@ -32,15 +36,46 @@ function lerTitulos(slug: string): Titulo[] {
             const { meta, body } = parseFrontmatter(readFileSync(join(dir, nome), "utf-8"));
             const titulo = limpar(/^# (.+)$/m.exec(body)?.[1] ?? "");
             if (titulo.length > 0 && !isSuperseded(meta)) {
-                titulos.push({ data: meta.date ?? "", titulo });
+                titulos.push({ data: meta.date ?? "", titulo, geral: meta.geral === true });
             }
         }
     }
     return titulos.sort((a, b) => b.data.localeCompare(a.data));
 }
 
-/** Bloco pronto para o contexto, com no máximo `maxCaracteres`; `null` se não couber nem um título. */
+/** Lições marcadas com `geral: true` nos OUTROS projetos (as deste já estão na lista dele). */
+function blocoGeral(slug: string, maxCaracteres: number): string | null {
+    const licoes = listProjects()
+        .filter((p) => p.slug !== slug && p.status !== "arquivado")
+        .flatMap((p) => {
+            try {
+                return lerTitulos(p.slug).filter((t) => t.geral).map((t) => ({ ...t, de: p.slug }));
+            } catch {
+                return []; // nota ilegível em outro projeto não pode tirar o contexto deste
+            }
+        })
+        .sort((a, b) => b.data.localeCompare(a.data))
+        .slice(0, MAX_GERAIS);
+    let texto = "## Lições que valem para qualquer projeto (título e vault de origem)\n";
+    let coube = 0;
+    for (const { titulo, de } of licoes) {
+        const linha = `\n- ${titulo} (${de})`;
+        if (texto.length + linha.length > maxCaracteres) break;
+        texto += linha;
+        coube += 1;
+    }
+    return coube > 0 ? texto : null;
+}
+
+/** Títulos do projeto e lições gerais, com no máximo `maxCaracteres`; `null` se não couber nada. */
 export function indiceNotas(slug: string, maxCaracteres: number): string | null {
+    const geral = blocoGeral(slug, Math.min(ESPACO_GERAIS, maxCaracteres));
+    const doProjeto = blocoDoProjeto(slug, maxCaracteres - (geral === null ? 0 : geral.length + 2));
+    const blocos = [doProjeto, geral].filter((b) => b !== null);
+    return blocos.length > 0 ? blocos.join("\n\n") : null;
+}
+
+function blocoDoProjeto(slug: string, maxCaracteres: number): string | null {
     const titulos = lerTitulos(slug);
     const cabecalho = [
         "## Decisões e aprendizados já registrados (só títulos)",

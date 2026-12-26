@@ -101,6 +101,8 @@ export type DecisaoAgente = {
     motivo: string;
     /** Como a proposta aprovada muda a nota de `parecidaCom`, a única que o agente leu. */
     relacao?: TipoRelacao;
+    /** Aprendizado que vale para outros projetos. */
+    geral?: true;
 };
 
 export function validarDecisoes(
@@ -129,14 +131,15 @@ export function validarDecisoes(
         } else {
             vistos.add(id);
             const relacao = item["relacao"];
+            const geral = acao === "aprovar" && item["geral"] === true ? { geral: true as const } : {};
             // Relação inválida não derruba a decisão: só não marca nada.
             if (relacao === undefined || relacao === null) {
-                decisoes.push({ id, acao, motivo });
+                decisoes.push({ id, acao, motivo, ...geral });
             } else if (acao === "aprovar" && isTipoRelacao(relacao)) {
-                decisoes.push({ id, acao, motivo, relacao });
+                decisoes.push({ id, acao, motivo, relacao, ...geral });
             } else {
                 ignoradas.push(`${id}: relação "${String(relacao)}" ignorada`);
-                decisoes.push({ id, acao, motivo });
+                decisoes.push({ id, acao, motivo, ...geral });
             }
         }
     }
@@ -160,14 +163,16 @@ export function aplicarDecisoesDoAgente(slug: string, input: unknown, agora = ne
         if (nota === undefined) ignoradas.push(`${id}: relação sem nota parecida`);
         else relacoes.set(id, { nota, tipo: relacao });
     }
-    const resultado = acoes.size > 0 ? aplicarRevisao(acoes, relacoes) : { aprovadas: [], descartadas: [], erros: [] };
+    // Só aprendizado: decisão é sempre de um projeto, mesmo quando parece boa para todos.
+    const gerais = new Set(decisoes.filter((d) => d.geral === true && pendentes.get(d.id)?.tipo === "aprendizado").map((d) => d.id));
+    const resultado = acoes.size > 0 ? aplicarRevisao(acoes, relacoes, gerais) : { aprovadas: [], descartadas: [], erros: [] };
 
     const path = registroPath();
     mkdirSync(dirname(path), { recursive: true });
     const quando = agora.toISOString();
     for (const d of decisoes) {
         const titulo = pendentes.get(d.id)?.titulo ?? "";
-        appendFileSync(path, `${quando}\t${slug}\t${d.id}\t${d.acao}\t${titulo}\t${d.motivo}${d.relacao !== undefined ? ` [${d.relacao} ${pendentes.get(d.id)?.parecidaCom ?? "?"}]` : ""}\n`, "utf-8");
+        appendFileSync(path, `${quando}\t${slug}\t${d.id}\t${d.acao}\t${titulo}\t${d.motivo}${d.relacao !== undefined ? ` [${d.relacao} ${pendentes.get(d.id)?.parecidaCom ?? "?"}]` : ""}${gerais.has(d.id) ? " [geral]" : ""}\n`, "utf-8");
     }
 
     return { ...resultado, ignoradas, semDecisao: pendentes.size - decisoes.length };

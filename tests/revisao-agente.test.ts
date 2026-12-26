@@ -101,6 +101,17 @@ describe("brain revisar fila/decidir — agente revisor", () => {
         assert.match(readFileSync(join(vaultDir, ".brain", "revisao-agente.log"), "utf-8"), /\[substitui decisoes\/mysql\.md\]/);
     });
 
+    it("geral marca só aprendizado; numa decisão é ignorado", () => {
+        const propostas = fila().propostas;
+        const r = brain(["revisar", "decidir", SLUG], JSON.stringify(
+            propostas.map((p) => ({ id: p.id, acao: "aprovar", motivo: "ok", geral: true }))));
+        assert.equal(r.status, 0, r.stderr);
+        const base = join(vaultDir, "projetos", SLUG);
+        const ler = (pasta: string) => readdirSync(join(base, pasta)).map((n) => readFileSync(join(base, pasta, n), "utf-8")).join("");
+        assert.match(ler("aprendizados"), /^geral: true$/m);
+        assert.doesNotMatch(ler("decisoes"), /geral/);
+    });
+
     it("id inventado e decisão sem motivo são ignorados; a proposta fica na fila", () => {
         const [a, b] = fila().propostas;
         const resposta = [

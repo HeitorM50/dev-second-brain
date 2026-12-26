@@ -654,13 +654,13 @@ function corpoDaNota(proposta: Proposta): string {
 }
 
 /** Grava a proposta aprovada em `decisoes/` ou `aprendizados/`, com o mesmo formato do `save_note`. */
-function gravarNota(proposta: Proposta, relacao?: Relacao): string | null {
+function gravarNota(proposta: Proposta, relacao?: Relacao, geral = false): string | null {
     const dir = projectDir(proposta.slug);
     const config: VaultConfig = {
         sources: [dir],
         writeTo: join(dir, PASTA_POR_TIPO[proposta.tipo]),
     };
-    const salva = saveNote(proposta.slug, config, proposta.titulo, corpoDaNota(proposta), { relacao });
+    const salva = saveNote(proposta.slug, config, proposta.titulo, corpoDaNota(proposta), { relacao, geral });
     if ("error" in salva) {
         return salva.error;
     }
@@ -687,7 +687,11 @@ export type AcoesPorId = Map<string, "aprovar" | "descartar">;
  * Processa `revisao-pendente.md`: `[x]` vira nota, `[-]` ou `~~riscada~~` é descartada, o resto
  * fica intacto. Com `acoes`, processa só aqueles ids (CLI `aprovar`/`descartar`) e ignora as marcas.
  */
-export function aplicarRevisao(acoes?: AcoesPorId, relacoes?: ReadonlyMap<string, Relacao>): ResultadoAplicar {
+export function aplicarRevisao(
+    acoes?: AcoesPorId,
+    relacoes?: ReadonlyMap<string, Relacao>,
+    gerais?: ReadonlySet<string>,
+): ResultadoAplicar {
     const vazio: ResultadoAplicar = { aprovadas: [], descartadas: [], erros: [] };
     if (!existsSync(pendentePath())) {
         if (acoes !== undefined && acoes.size > 0) {
@@ -740,7 +744,7 @@ export function aplicarRevisao(acoes?: AcoesPorId, relacoes?: ReadonlyMap<string
                 continue;
             }
 
-            const erro = gravarNota(proposta, relacoes?.get(linha.id));
+            const erro = gravarNota(proposta, relacoes?.get(linha.id), gerais?.has(linha.id));
             if (erro !== null) {
                 feito.erros.push(`${linha.id}: ${erro}`);
                 continue;
