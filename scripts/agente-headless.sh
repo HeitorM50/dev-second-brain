@@ -13,12 +13,12 @@
 # O agente não executa comando nenhum: não há heredoc para o filtro de
 # permissões barrar, nem risco de ele mexer onde não deve.
 #
-# Uso: agente-headless.sh revisao|revisor|roadmap|sugestoes|wiki|estado
+# Uso: agente-headless.sh revisao|revisor|roadmap|sugestoes|wiki|estado|progresso
 #      agente-headless.sh <tarefa> --seco <slug>   (teste: força o projeto e
 #                                                   imprime o resultado sem salvar)
 set -uo pipefail
 
-tarefa=${1:?"uso: agente-headless.sh revisao|revisor|roadmap|sugestoes|wiki|estado [--seco <slug>]"}
+tarefa=${1:?"uso: agente-headless.sh revisao|revisor|roadmap|sugestoes|wiki|estado|progresso [--seco <slug>]"}
 seco=""
 [ "${2:-}" = "--seco" ] && seco=${3:?"--seco precisa de um slug"}
 
@@ -87,7 +87,10 @@ e o risco principal. Responda APENAS com o markdown do roadmap, sem bloco de có
         instrucao='Com base no estado, na situação de esfriando, nas pendências abertas, nas últimas
 decisões e nos títulos de log abaixo, proponha de 1 a 3 sugestões concretas, acionáveis e
 específicas para este projeto (nada genérico como "escrever mais testes").
-Responda APENAS com um array JSON no formato [{"texto": "...", "porque": "..."}].'
+Não sugira o que o log ou o estado mostram como feito, nem revisar ou aprovar propostas de notas
+(outro agente faz isso). Se a sugestão resolve uma pendência aberta da lista, copie o texto dela em
+"pendencia"; senão, omita o campo.
+Responda APENAS com um array JSON no formato [{"texto": "...", "porque": "...", "pendencia": "..."}].'
         ;;
     wiki)
         # Síntese por tema (ver src/vault/wiki.ts). O script valida links e fontes
@@ -127,6 +130,20 @@ Responda APENAS com o markdown, sem bloco de código, exatamente com estes títu
 ## Onde parei
 ## Próximo passo
 ## Em aberto'
+        ;;
+    progresso)
+        # Só aponta tarefa e prova; quem confere e marca é src/vault/roadmap-progresso.ts.
+        listar=(progresso precisa); contexto=(progresso contexto); salvar=(progresso gravar)
+        modelo=sonnet; formato=json
+        instrucao='Você confere o roadmap da semana de um projeto do Heitor. "tarefas" são as ainda abertas;
+"provas" são os commits e as entradas de log da semana. Diga quais tarefas estão FEITAS.
+Regras:
+- só conte como feita a tarefa em que as provas mostram TODAS as partes concluídas. Se a tarefa pede
+  três coisas e as provas mostram duas, ela continua aberta;
+- assunto parecido não é prova. "Mandar ao professor" não se prova com o commit do texto;
+- plano, intenção e "falta fazer" não são prova. Na dúvida, deixe aberta;
+- em "provas", copie os "id" exatamente como vieram.
+Responda APENAS com um array JSON, [] se nenhuma: [{"indice": 0, "provas": ["id", ...]}]'
         ;;
     *)
         echo "tarefa desconhecida: $tarefa" >&2
