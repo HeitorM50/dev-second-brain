@@ -321,7 +321,9 @@ Dependências de produção: `@modelcontextprotocol/sdk` e `zod`. Só isso.
 | `src/store.ts` | **Fronteira de armazenamento**: gravar, carregar, hash, caches, similaridade e busca |
 | `src/frontmatter.ts` | Metadados das notas: data, status e decisões substituídas |
 | `src/notes.ts` | Criação de notas a partir de conversa: slug seguro e escrita restrita ao vault |
-| `src/mcp-server.ts` | Servidor MCP: expõe as cinco ferramentas ao Claude Code |
+| `src/mcp/ferramentas.ts` | As cinco ferramentas do servidor MCP |
+| `src/mcp-http.ts` | Um servidor para todas as sessões, em 127.0.0.1 e com token. Liga com `scripts/mcp-servico.sh instalar`; `voltar` desfaz |
+| `src/mcp-server.ts` | A entrada stdio: um processo por sessão |
 | `src/ingest.ts` | CLI de indexação (casca fina sobre `indexer.ts`) |
 | `src/ask.ts` | CLI de busca, para depuração |
 | `src/eval.ts` | Avaliação da qualidade da busca |

@@ -8,7 +8,7 @@
 // pergunta sobre um projeto não traga trechos de outro.
 
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { isSuperseded, isWikiPage, withinDateRange, type NoteMeta } from "./frontmatter.js";
@@ -90,7 +90,10 @@ export function saveIndex(
 ): void {
     mkdirSync(VAULTS_DIR, { recursive: true });
     const file: IndexFile = { model, sources, chunks };
-    writeFileSync(indexPath(vault), JSON.stringify(file), "utf-8");
+    // Troca atômica: outro processo pode estar lendo o índice agora.
+    const tmp = `${indexPath(vault)}.${process.pid}.tmp`;
+    writeFileSync(tmp, JSON.stringify(file), "utf-8");
+    renameSync(tmp, indexPath(vault));
     // O arquivo mudou: o que estiver em memória virou lixo.
     memoryCache.delete(vault);
 }
