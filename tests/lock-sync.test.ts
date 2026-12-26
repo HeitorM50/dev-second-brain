@@ -61,3 +61,28 @@ test("commitVault concorrente entre processos não falha por index.lock", async 
 
     assert.deepEqual(codigos, Array(n).fill(0));
 });
+
+test("commitVault não falha quando outro processo grava com arquivo temporário", async () => {
+    // O vault troca arquivos por rename. Sem ignorar os .tmp, o `git add -A` lista um que some
+    // antes de ser lido: "fatal: unable to stat". Era a falha rara vista sob carga.
+    const home = mkdtempSync(join(tmpdir(), "brain-lock-"));
+    const env = { ...process.env, BRAIN_HOME: home };
+    assert.equal(await rodar(`import { initVault } from "${join(repo, "src/vault/init.ts")}"; initVault();`, env), 0);
+    for (let i = 0; i < 100; i++) writeFileSync(join(home, `nota-${i}.md`), "x\n");
+
+    const escritor = spawn(process.execPath, ["-e", `
+        const fs = require("fs");
+        for (let i = 0; ; i++) {
+            const alvo = ${JSON.stringify(home)} + "/nota-" + (i % 100) + ".md";
+            const tmp = alvo + "." + i + ".tmp";
+            fs.writeFileSync(tmp, "versão " + i);
+            fs.renameSync(tmp, alvo);
+        }`], { stdio: "ignore" });
+    try {
+        assert.equal(await rodar(
+            `import { commitVault } from "${join(repo, "src/vault/git.ts")}";
+             for (let i = 0; i < 15; i++) commitVault("teste " + i);`, env), 0);
+    } finally {
+        escritor.kill();
+    }
+});

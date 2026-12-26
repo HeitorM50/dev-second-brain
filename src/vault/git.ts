@@ -22,7 +22,11 @@ function hasGitConfig(key: string, cwd: string): boolean {
     }
 }
 
-/** Inicializa o repositório git local do vault (se necessário) e garante `.brain/` no `.gitignore`. */
+/** `.brain/` é estado de máquina; `.tmp` são gravações em andamento, que somem num instante. */
+const IGNORADOS = [".brain/", "*.tmp"];
+const TENTATIVAS_ADD = 4;
+
+/** Inicializa o repositório git local do vault (se necessário) e completa o `.gitignore`. */
 export function ensureVaultRepo(): void {
     const home = brainHome();
     mkdirSync(home, { recursive: true });
@@ -32,19 +36,30 @@ export function ensureVaultRepo(): void {
     }
 
     const gitignorePath = join(home, ".gitignore");
-    if (!existsSync(gitignorePath)) {
-        writeFileSync(gitignorePath, ".brain/\n", "utf-8");
-        return;
-    }
-
-    const content = readFileSync(gitignorePath, "utf-8");
-    const hasEntry = content
-        .split(/\r?\n/)
-        .some((line) => line.trim() === ".brain/" || line.trim() === ".brain");
-
-    if (!hasEntry) {
+    const content = existsSync(gitignorePath) ? readFileSync(gitignorePath, "utf-8") : "";
+    const linhas = new Set(content.split(/\r?\n/).map((l) => (l.trim() === ".brain" ? ".brain/" : l.trim())));
+    const faltam = IGNORADOS.filter((regra) => !linhas.has(regra));
+    if (faltam.length > 0) {
         const prefix = content.length === 0 || content.endsWith("\n") ? "" : "\n";
-        appendFileSync(gitignorePath, `${prefix}.brain/\n`, "utf-8");
+        appendFileSync(gitignorePath, `${prefix}${faltam.join("\n")}\n`, "utf-8");
+    }
+}
+
+/**
+ * O Obsidian, o rclone e outros jobs mexem no vault sem pegar a nossa trava. Se um arquivo muda ou
+ * some enquanto o git o lê, o `add` inteiro falha; repetir resolve, porque ele relê a pasta.
+ */
+function adicionarTudo(home: string): void {
+    for (let tentativa = 1; ; tentativa++) {
+        try {
+            runGit(["add", "-A"], home);
+            return;
+        } catch (error) {
+            if (tentativa >= TENTATIVAS_ADD) {
+                throw error;
+            }
+            Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100 * tentativa);
+        }
     }
 }
 
@@ -77,7 +92,7 @@ function commitVaultSemTrava(message: string): boolean {
         // segue sem os links; a próxima escrita tenta de novo
     }
 
-    runGit(["add", "-A"], home);
+    adicionarTudo(home);
     const status = runGit(["status", "--porcelain"], home).trim();
     if (status.length === 0) {
         return false;
