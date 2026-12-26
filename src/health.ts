@@ -4,9 +4,11 @@
 // `<BRAIN_HOME ou ~/second-brain>/.brain/saude.json`, para que um painel consiga
 // mostrar falhas silenciosas (como o Ollama parado) sem depender de logs.
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+
+import { withLockSync } from "./vault/lock.js";
 
 export type ComponentHealth = {
     ok: boolean;
@@ -67,18 +69,23 @@ export function readHealth(): HealthSnapshot {
 export function recordHealth(component: string, ok: boolean, detail?: string): void {
     try {
         const file = healthFile();
-        const current = readHealth();
-        const entry: ComponentHealth = detail !== undefined
-            ? { ok, detail, at: new Date().toISOString() }
-            : { ok, at: new Date().toISOString() };
-
-        const merged: HealthSnapshot = {
-            ...current,
-            [component]: entry,
-        };
-
         mkdirSync(dirname(file), { recursive: true });
-        writeFileSync(file, `${JSON.stringify(merged, null, 2)}\n`, "utf-8");
+        // Ao ligar o notebook, vários jobs registram ao mesmo tempo: sem trava, uma falha sumiria.
+        withLockSync("saude", () => {
+            const current = readHealth();
+            const entry: ComponentHealth = detail !== undefined
+                ? { ok, detail, at: new Date().toISOString() }
+                : { ok, at: new Date().toISOString() };
+
+            const merged: HealthSnapshot = {
+                ...current,
+                [component]: entry,
+            };
+
+            const tmp = `${file}.${process.pid}.tmp`;
+            writeFileSync(tmp, `${JSON.stringify(merged, null, 2)}\n`, "utf-8");
+            renameSync(tmp, file);
+        }, { timeoutMs: 5_000 });
     } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         console.error(`[dev-second-brain] falha ao gravar saúde de "${component}": ${message}`);

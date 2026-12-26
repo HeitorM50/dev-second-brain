@@ -2,4 +2,8 @@ descricao="Resumo por e-mail"
 horario="*-*-* 12,19:00"
 # Resumo perdido não é reenviado: o da noite chegando na manhã seguinte só confunde.
 recuperar=0
-job() { "$BRAIN" resumo --enviar; }
+job() {
+    # recuperar=0 cobre o notebook desligado; ao acordar da suspensão o systemd dispara mesmo assim.
+    case "$(date +%H)" in 12 | 13 | 19 | 20) ;; *) echo "fora do horário"; return 0 ;; esac
+    "$BRAIN" resumo --enviar
+}

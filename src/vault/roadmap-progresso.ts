@@ -20,6 +20,8 @@ type Prova = { id: string; texto: string };
 type Visto = { arquivo: string; hash: string; provas: string[] };
 
 const ABERTA = /^(\s*[-*+]\s+)\[\s\]\s+(.+)$/;
+/** Aberta, mas com prova: foi marcada aqui e alguém desmarcou. A palavra dessa pessoa vale mais. */
+const DESMARCADA = /\((?:commit|log) [^)]*\)\s*$/;
 const ENTRADA_LOG = /^## (\d{2}:\d{2}) · (.+)$/;
 const MAX_TEXTO_PROVA = 1_200;
 
@@ -90,8 +92,12 @@ function provasDoCiclo(project: Project, ciclo: CicloReuniao, agora: Date): Prov
     return provas;
 }
 
+function lerAberta(linha: string): RegExpExecArray | null {
+    return DESMARCADA.test(linha) ? null : ABERTA.exec(linha);
+}
+
 function tarefasAbertas(markdown: string): string[] {
-    return markdown.split("\n").flatMap((linha) => ABERTA.exec(linha)?.[2] ?? []);
+    return markdown.split("\n").flatMap((linha) => lerAberta(linha)?.[2] ?? []);
 }
 
 function preparar(slug: string, agora: Date, semana?: string): { arquivo: string; texto: string; provas: Prova[] } {
@@ -158,7 +164,7 @@ export function gravarProgresso(slug: string, itens: ItemProgresso[]): number {
         let indice = -1;
         let feitas = 0;
         const novo = texto.split("\n").map((linha) => {
-            const m = ABERTA.exec(linha);
+            const m = lerAberta(linha);
             if (m === null) return linha;
             indice += 1;
             const provas = validas.get(indice);

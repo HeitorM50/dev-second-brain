@@ -257,7 +257,7 @@ describe("brain revisar — fluxo propor → aplicar", () => {
 
         it("rejeita JSON inválido e tipo desconhecido sem alterar nada", () => {
             assert.equal(brain(["revisar", "propor", SLUG], "não é json").status, 1);
-            assert.equal(propor([{ tipo: "outra", titulo: "x", conteudo: "y" }]).status, 1);
+            assert.equal(propor([{ tipo: "outra", titulo: "x", conteudo: "y" }]).status, 3);
             assert.doesNotMatch(pendente(), /<!-- id:/);
         });
 
@@ -394,7 +394,7 @@ describe("brain revisar — fluxo propor → aplicar", () => {
         it("id desconhecido dá erro e não mexe no que existe", () => {
             assert.equal(propor([{ tipo: "decisao", titulo: "Um", conteudo: "c", porque: "p" }]).status, 0);
             const r = brain(["revisar", "aprovar", "deadbeef"]);
-            assert.equal(r.status, 1);
+            assert.equal(r.status, 3);
             assert.match(r.stderr, /deadbeef/);
             assert.equal(ids().length, 1);
             assert.deepEqual(notas("decisoes"), []);

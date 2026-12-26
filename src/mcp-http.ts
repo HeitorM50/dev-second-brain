@@ -17,6 +17,7 @@ import { pathToFileURL } from "node:url";
 
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 
+import { readHealth, recordHealth } from "./health.js";
 import { criarServidor } from "./mcp/ferramentas.js";
 
 const PORTA_PADRAO = 7717;
@@ -102,10 +103,14 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(resolve(p
     }
     const porta = Number(process.env["BRAIN_MCP_PORT"] ?? PORTA_PADRAO);
     const { http, ocupado } = criarHttp(token);
-    http.listen(porta, "127.0.0.1", () => console.error(`[dev-second-brain] MCP em http://127.0.0.1:${porta}/mcp`));
+    http.listen(porta, "127.0.0.1", () => {
+        console.error(`[dev-second-brain] MCP em http://127.0.0.1:${porta}/mcp`);
+        if (readHealth()["mcp"]?.ok === false) recordHealth("mcp", true);
+    });
 
     // Código novo só vale depois de reiniciar. Um commit novo encerra o processo quando ninguém o
-    // usa, e o systemd o sobe de novo. Olha o commit, não os arquivos: edição pela metade não vale.
+    // usa, e o systemd o sobe de novo. Olha o commit, e não os arquivos,
+    // para não reiniciar a cada tecla de quem edita (mas o que sobe é a pasta como estiver).
     const repo = resolve(import.meta.dirname, "..");
     const inicial = commitAtual(repo);
     setInterval(() => {

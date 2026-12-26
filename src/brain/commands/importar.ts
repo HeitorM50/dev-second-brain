@@ -186,7 +186,7 @@ export async function run(args: string[]): Promise<number> {
         }
     } catch (error) {
         process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
-        return 1;
+        return 3;
     }
     printUsage(process.stderr);
     return 2;

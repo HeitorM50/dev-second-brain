@@ -296,7 +296,7 @@ if [ "$FALHAR" = 1 ]; then echo SEGREDO >&2; exit 3; fi
         const itens = estado();
         itens.ABC.avaliacao = { status: "ok", tentativas: 1, veredito: "aplicar", destino: "nenhum" };
         salvarEstado(itens);
-        assert.throws(() => avaliar(guardar), { status: 1 });
+        assert.throws(() => avaliar(guardar), { status: 3 });
         assert.deepEqual(estado(), itens);
         assert.equal(saude().ok, false);
         assert.equal(chamadas(), 0);

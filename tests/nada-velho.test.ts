@@ -15,9 +15,9 @@ let raiz: string;
 let vault: string;
 
 /** Orca falso: `list` devolve os eventos dados; `delete` anota a chamada. */
-function orca(eventos: { ref: string; title: string; start: string }[], ok = true): void {
+function orca(eventos: { ref: string; title: string; start: string; allDay?: boolean; attendees?: unknown[] }[], ok = true): void {
     const bin = join(raiz, "orca");
-    const json = JSON.stringify({ ok: true, result: { events: eventos.map((e) => ({ ...e, allDay: true })) } });
+    const json = JSON.stringify({ ok: true, result: { events: eventos.map((e) => ({ allDay: true, ...e })) } });
     writeFileSync(bin, `#!/usr/bin/env bash\n${ok ? "" : "exit 1\n"}`
         + `if [ "$2" = delete ]; then echo "$*" >> "${raiz}/apagados"; echo '{"ok":true}'; exit 0; fi\ncat <<'J'\n${json}\nJ\n`);
     chmodSync(bin, 0o755);
@@ -66,6 +66,29 @@ describe("agenda sem o que já foi concluído", () => {
         registrarEventoCriado({ ...evento, data: "2026-12-20" });
         assert.equal(limparEventosConcluidos(AGORA), 0);
         assert.equal(apagados(), "");
+    });
+
+    it("nunca apaga o que mudou de hora ou ganhou convidado", () => {
+        const hora = { ...google, allDay: false, start: "2026-12-27T10:00:00-03:00" };
+        pendencias(feita);
+        for (const mexido of [{ ...hora, start: "2026-12-27T20:00:00-03:00" }, { ...hora, attendees: [{ email: "a@b" }] }, google]) {
+            registrarEventoCriado({ ...evento, hora: "10:00" }); orca([mexido]);
+            assert.equal(limparEventosConcluidos(AGORA), 0);
+            assert.deepEqual(lerEventosCriados(), []);
+        }
+        registrarEventoCriado({ ...evento, hora: "10:00" }); orca([hora]);
+        assert.equal(limparEventosConcluidos(AGORA), 1);
+    });
+
+    it("não esquece o evento que a caixa registrou durante a limpeza", () => {
+        registrarEventoCriado(evento); pendencias(feita); orca([google]);
+        const novo = { ref: "calendar:x:event:2", titulo: "Outra", data: "2026-12-30" };
+        const bin = process.env["BRAIN_ORCA_BIN"] ?? "";
+        const registro = join(vault, ".brain", "eventos-criados.json");
+        writeFileSync(bin, readFileSync(bin, "utf-8").replace("if [ \"$2\" = delete ]; then",
+            `if [ "$2" = delete ]; then echo '${JSON.stringify([evento, novo])}' > "${registro}";`));
+        assert.equal(limparEventosConcluidos(AGORA), 1);
+        assert.deepEqual(lerEventosCriados(), [novo]);
     });
 
     it("com o Orca fechado, tenta de novo depois", () => {

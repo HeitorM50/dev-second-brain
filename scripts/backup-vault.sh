@@ -27,6 +27,8 @@ ao_sair() {
     fi
 }
 trap ao_sair EXIT
+# Sem isto, um script morto por sinal chega ao trap de EXIT com $? = 0 e registraria "ok".
+trap 'etapa="$etapa (interrompido)"; exit 143' TERM INT HUP
 
 etapa="conferir se há conversas importadas no histórico"
 if [ -n "$(git -C "$vault" log --all --oneline -1 -- raw)" ]; then
@@ -48,13 +50,19 @@ tar -C "$vault/.brain" --exclude=./import --exclude=./locks --exclude='./agenda-
 etapa="enviar para o Dropbox"
 nome="second-brain-$(date +%F).tar"
 tar -C "$tmp" -cf "$tmp/$nome" vault.bundle estado
+meu='^[0-9]+;second-brain-[0-9]{4}-[0-9]{2}-[0-9]{2}\.tar$'
+listar() { rclone lsf "$destino" --files-only --format sp --separator ';' | { grep -E "$meu" || true; }; }
+# Na primeira vez a pasta ainda não existe, e isso não é falha.
+maior=$(listar 2>/dev/null | sort -n | tail -1 | cut -d';' -f1) || maior=0
 rclone copyto "$tmp/$nome" "$destino/$nome"
 rclone check "$tmp" "$destino" --include "/$nome" --one-way -q
 
+etapa="a cópia de hoje tem menos da metade da maior; as antigas ficaram, confira o vault"
+[ "$(($(stat -c %s "$tmp/$nome") * 2))" -ge "${maior:-0}" ] || { echo "$etapa" >&2; exit 1; }
+
 etapa="apagar cópias antigas"
 # Só apaga nomes que este script cria, e só depois de a cópia nova estar conferida.
-rclone lsf "$destino" --files-only \
-    | { grep -E '^second-brain-[0-9]{4}-[0-9]{2}-[0-9]{2}\.tar$' || true; } | sort | head -n "-$manter" \
+listar | cut -d';' -f2 | sort | head -n "-$manter" \
     | while IFS= read -r velho; do rclone deletefile "$destino/$velho"; done
 
 echo "backup enviado: $nome ($(du -h "$tmp/$nome" | cut -f1))"

@@ -4,6 +4,9 @@ import { join, resolve } from "node:path";
 const COMMAND_NAME = /^[a-z0-9-]+$/;
 const COMMANDS_DIR = join(import.meta.dirname, "commands");
 
+/** Algo quebrou. Diferente de 1, que nos comandos `precisa` quer dizer "nada a fazer". */
+export const SAIDA_ERRO = 3;
+
 export type CommandModule = {
     description: string;
     run: (args: string[]) => Promise<number>;
@@ -97,7 +100,7 @@ export async function runCli(argv: string[]): Promise<number> {
     } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         process.stderr.write(`Erro: ${message}\n`);
-        return 1;
+        return SAIDA_ERRO;
     }
 }
 

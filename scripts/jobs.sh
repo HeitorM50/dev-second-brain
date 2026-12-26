@@ -31,7 +31,8 @@ todos() { local f; for f in "$JOBS"/*.job; do basename "$f" .job; done; }
 # --- Execução -----------------------------------------------------------------------------
 
 # se_houver <args do brain>: segue se há trabalho e termina bem se não há. Os "precisa" do brain
-# devolvem 1 para "nada a fazer", o mesmo código de um erro do Node, daí olhar também o stderr.
+# devolvem 1 para "nada a fazer" e 3 para erro. O Node que nem chega a carregar também sai com 1,
+# daí olhar o stderr.
 se_houver() {
     local codigo=0 erro
     erro=$("$BRAIN" "$@" 2>&1 >/dev/null) || codigo=$?

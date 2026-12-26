@@ -77,6 +77,16 @@ describe("roadmap marca sozinho o que tem prova", () => {
             .replace("- [ ] Publicar no site", "- [x] Publicar no site (log 2026-12-23 14:21)"));
     });
 
+    it("a que foi desmarcada à mão não volta a ser marcada", () => {
+        contextoProgresso("ic", { agora: AGORA });
+        gravarProgresso("ic", [{ indice: 0, provas: [hash] }]);
+        writeFileSync(arquivo(), ler().replace("- [x] Fazer", "- [ ] Fazer"));
+        commit("feat: outro", "2026-12-24T10:00:00-03:00");
+        assert.doesNotMatch(contextoProgresso("ic", { agora: AGORA }), /Fazer o commit do rover/);
+        gravarProgresso("ic", [{ indice: 0, provas: [hash] }]);
+        assert.match(ler(), /- \[ \] Fazer o commit do rover/);
+    });
+
     it("prova inventada, de fora do ciclo ou ausente não marca nada", () => {
         contextoProgresso("ic", { agora: AGORA });
         assert.equal(gravarProgresso("ic", [

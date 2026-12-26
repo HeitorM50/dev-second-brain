@@ -1,6 +1,6 @@
-import { withLockSync } from "./lock.js";
+import { LOCK_STALE_PADRAO_MS, withLockSync } from "./lock.js";
 import { execFileSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { garantirLinksDeProjeto } from "./links-projeto.js";
 import { brainHome } from "./paths.js";
@@ -49,10 +49,26 @@ export function ensureVaultRepo(): void {
 }
 
 /**
+ * Um git morto no meio (falta de memória, queda de energia) deixa `.git/index.lock`, e todo commit
+ * seguinte falha até alguém apagar. Aqui um commit leva menos de um segundo: 10 minutos é abandono.
+ */
+function removerTravaMorta(home: string): void {
+    const trava = join(home, ".git", "index.lock");
+    try {
+        if (Date.now() - statSync(trava).mtimeMs > LOCK_STALE_PADRAO_MS) {
+            rmSync(trava, { force: true });
+        }
+    } catch {
+        // não existe: é o normal
+    }
+}
+
+/**
  * O Obsidian, o rclone e outros jobs mexem no vault sem pegar a nossa trava. Se um arquivo muda ou
  * some enquanto o git o lê, o `add` inteiro falha; repetir resolve, porque ele relê a pasta.
  */
 function adicionarTudo(home: string): void {
+    removerTravaMorta(home);
     for (let tentativa = 1; ; tentativa++) {
         try {
             runGit(["add", "-A"], home);

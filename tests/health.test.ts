@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { afterEach, describe, it } from "node:test";
 
 import { healthFile, readHealth, recordHealth } from "../src/health.js";
@@ -83,6 +84,21 @@ describe("health snapshot em BRAIN_HOME/.brain/saude.json", () => {
             assert.ok(errors.length >= 1, "falha de escrita deve ir para console.error");
         } finally {
             console.error = originalError;
+        }
+    });
+});
+
+describe("registros de saúde ao mesmo tempo", () => {
+    it("nenhum se perde", async () => {
+        const raiz = mkdtempSync(join(tmpdir(), "brain-saude-"));
+        const brain = resolve(import.meta.dirname, "..", "bin", "brain");
+        try {
+            await Promise.all(Array.from({ length: 6 }, (_, i) => new Promise((r) =>
+                spawn(brain, ["saude", "registrar", `job-${i}`, "ok"], { stdio: "ignore", env: { ...process.env, BRAIN_HOME: raiz } }).on("exit", r))));
+            const saude = JSON.parse(readFileSync(join(raiz, ".brain", "saude.json"), "utf-8")) as object;
+            assert.equal(Object.keys(saude).length, 6);
+        } finally {
+            rmSync(raiz, { recursive: true, force: true });
         }
     });
 });

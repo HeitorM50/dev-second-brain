@@ -99,6 +99,11 @@ Ideias registradas para não se perderem; ainda **não** fazem parte do MVP.
 
 _Atualizado em 2026-12-02._
 
+> **2026-12-26 (noite):** a sessão abre com os títulos das decisões e das lições gerais; agenda,
+> roadmap e sugestões param de mostrar o que já foi feito; backup diário com histórico; jobs em
+> timers do systemd (`scripts/jobs.sh listar`); um servidor MCP para todas as sessões. Plano e o que
+> falta em `docs/superpowers/plans/2026-12-26-segundo-cerebro-que-lembra.md`.
+
 > **2026-12-26:** falha de agente agendado aparece na Saúde; o log dos workers atualiza o
 > `estado.md` (job `brain-estado`, 06:40), sem tocar em estado editado à mão; decisão nova marca
 > a antiga que ela substitui ou atualiza. Plano em

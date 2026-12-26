@@ -2,8 +2,8 @@
 //
 // Roda no `brain hoje`, e não no momento de concluir, por três motivos: a pendência também pode ser
 // marcada à mão no Obsidian; o Orca pode estar fechado; e tentar de novo é só esperar a próxima hora.
-// Só apaga do Google o que o próprio brain criou, e só se o título continuar o mesmo: evento que
-// alguém renomeou passou a ser dessa pessoa.
+// Só apaga do Google o que o próprio brain criou, e só se título, dia e hora continuarem os mesmos e
+// ninguém tiver sido convidado: evento que alguém mexeu passou a ser dessa pessoa.
 
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -12,10 +12,11 @@ import { join } from "node:path";
 import { dataLocal } from "../datas.js";
 import { fetchCalendarEvents, toLocalCalendarParts } from "./agenda.js";
 import { orcaBin } from "./caixa.js";
+import { withLockSync } from "./lock.js";
 import { internalDir } from "./paths.js";
-import { parsePendenciasDetalhadas, pendenciasPath } from "./pendencias.js";
+import { PENDENCIAS_LOCK_NAME, parsePendenciasDetalhadas, pendenciasPath } from "./pendencias.js";
 
-export type EventoCriado = { ref: string; titulo: string; data: string };
+export type EventoCriado = { ref: string; titulo: string; data: string; hora?: string | undefined };
 
 const TIMEOUT_MS = 30_000;
 const arquivo = (): string => join(internalDir(), "eventos-criados.json");
@@ -35,6 +36,7 @@ function gravar(eventos: EventoCriado[]): void {
     writeFileSync(arquivo(), `${JSON.stringify(eventos, null, 2)}\n`, "utf-8");
 }
 
+/** Quem chama já segura a trava das pendências (caixa.ts). */
 export function registrarEventoCriado(evento: EventoCriado): void {
     gravar([...lerEventosCriados().filter((e) => e.ref !== evento.ref), evento]);
 }
@@ -81,8 +83,11 @@ export function limparEventosConcluidos(agora = new Date()): number {
             continue;
         }
         const atual = agenda.events.find((e) => e.ref === evento.ref);
-        if (atual === undefined
-            || chave(atual.title, toLocalCalendarParts(atual.start, atual.allDay).date ?? "") !== chave(evento.titulo, evento.data)) {
+        const quando = atual === undefined ? null : toLocalCalendarParts(atual.start, atual.allDay);
+        if (atual === undefined || quando === null
+            || chave(atual.title, quando.date ?? "") !== chave(evento.titulo, evento.data)
+            || (atual.allDay ? undefined : quando.time) !== evento.hora
+            || (atual.convidados ?? 0) > 0) {
             continue; // sumiu ou foi mudado por alguém: não é mais nosso
         }
         try {
@@ -97,7 +102,9 @@ export function limparEventosConcluidos(agora = new Date()): number {
         }
     }
     if (ficam.length !== registrados.length) {
-        gravar(ficam);
+        // As consultas acima demoram: a caixa pode ter registrado outro evento nesse meio-tempo.
+        const resolvidos = new Set(registrados.filter((e) => !ficam.includes(e)).map((e) => e.ref));
+        withLockSync(PENDENCIAS_LOCK_NAME, () => gravar(lerEventosCriados().filter((e) => !resolvidos.has(e.ref))));
     }
     return apagados;
 }

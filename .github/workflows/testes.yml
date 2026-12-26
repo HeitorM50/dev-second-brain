@@ -30,7 +30,7 @@ jobs:
       - run: npm run typecheck
         if: matrix.parte == 1
       # Os testes do backup usam o rclone com uma pasta local no lugar do Dropbox.
-      - run: sudo apt-get install -y --no-install-recommends rclone
+      - run: sudo apt-get update -q && sudo apt-get install -y --no-install-recommends rclone
       - run: node --import tsx --test --test-shard=${{ matrix.parte }}/3 tests/*.test.ts
         env:
           TZ: America/Sao_Paulo

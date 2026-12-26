@@ -26,7 +26,7 @@ beforeEach(() => {
     writeFileSync(join(raiz, "ligado"), "");
     env = {
         ...process.env, BRAIN_HOME: raiz, XDG_RUNTIME_DIR: raiz, BRAIN_JOBS_DIR: join(raiz, "jobs"), BRAIN_UNIT_DIR: join(raiz, "unidades"),
-        BRAIN_BIN: falso("brain", `echo "brain $*" >> "${raiz}/log"; [ "$1" != quebra ] || { echo "Error: x" >&2; exit 1; }; [ "$1" != nada ]`),
+        BRAIN_BIN: falso("brain", `echo "brain $*" >> "${raiz}/log"; [ "$1" != quebra ] || { echo "Error: x" >&2; exit 1; }; [ "$1" != nada ] || exit 1; [ "$1" != erro3 ] || { echo "Erro: x" >&2; exit 3; }`),
         BRAIN_SYSTEMCTL: falso("systemctl", `echo "systemctl $*" >> "${raiz}/log"; case "$*" in *" start "*) [ ! -e "${raiz}/prova-falha" ];; *enable*) [ ! -e "${raiz}/timer-falha" ];; esac`),
         ORCA_BIN: falso("orca-falso", `echo "orca $*" >> "${raiz}/log"
 [ ! -e "${raiz}/orca-fechado" ] || exit 1
@@ -90,6 +90,29 @@ describe("rodar um job", () => {
         job(`job() { se_houver tem; "$BRAIN" segue; }`);
         assert.equal(rodar("rodar", "teste").status, 0);
         assert.ok(chamadas().includes("brain segue"));
+    });
+
+    it("o brain de verdade devolve 3 quando quebra, e o job falha", () => {
+        mkdirSync(join(raiz, "projetos"), { mode: 0o000 });
+        env["BRAIN_BIN"] = join(REPO, "bin", "brain");
+        const falhas: string[] = [];
+        for (const cmd of ["revisar tem-novidade", "progresso precisa", "estado precisa"]) {
+            job(`job() { se_houver ${cmd}; }`);
+            const r = rodar("rodar", "teste");
+            falhas.push(`${cmd} ${r.status}`);
+        }
+        chmodSync(join(raiz, "projetos"), 0o755);
+        assert.deepEqual(falhas, ["revisar tem-novidade 3", "progresso precisa 3", "estado precisa 3"]);
+    });
+
+    it("o resumo não sai fora de hora", () => {
+        env["BRAIN_JOBS_DIR"] = join(REPO, "scripts", "jobs.d");
+        env["PATH"] = `${raiz}:${process.env["PATH"]}`;
+        for (const [hora, envia] of [["08", false], ["19", true]] as const) {
+            falso("date", `[ "$1" = +%H ] && echo ${hora} || exec /usr/bin/date "$@"`);
+            assert.equal(rodar("rodar", "resumo").status, 0);
+            assert.equal(chamadas().some((l) => l.includes("resumo --enviar")), envia, hora);
+        }
     });
 
     it("passou do limite: é encerrado com erro", () => {

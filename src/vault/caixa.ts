@@ -638,7 +638,7 @@ function aplicarClassificacoesSemTrava(inputs: AplicarItemInput[]): AplicarResul
                         eventos[id] = eventId;
                         writeEventos(eventos);
                         // Para o `brain hoje` tirar da agenda quando a pendência for concluída.
-                        registrarEventoCriado({ ref: eventId, titulo, data: dataValida });
+                        registrarEventoCriado({ ref: eventId, titulo, data: dataValida, hora: horaValida });
                         itemRes.eventId = eventId;
                     } catch (error) {
                         const msg = error instanceof Error ? error.message : String(error);

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
@@ -39,6 +39,18 @@ afterEach(() => {
     rmSync(raiz, { recursive: true, force: true });
 });
 
+describe("git morto no meio", () => {
+    it("trava abandonada não impede o commit; trava recente é respeitada", () => {
+        const trava = join(vault, ".git", "index.lock");
+        writeFileSync(trava, ""); writeFileSync(join(vault, "nota.md"), "versão 3\n");
+        assert.throws(() => commitVault("três"));
+        assert.ok(existsSync(trava), "pode ser um git rodando");
+        utimesSync(trava, new Date(0), new Date(0));
+        assert.equal(commitVault("três"), true);
+        assert.equal(existsSync(trava), false);
+    });
+});
+
 describe("backup do vault", { skip: temRclone ? false : "sem rclone" }, () => {
     it("a cópia restaurada traz o histórico e o estado, sem as conversas", () => {
         const r = rodar();
@@ -74,6 +86,28 @@ describe("backup do vault", { skip: temRclone ? false : "sem rclone" }, () => {
         assert.deepEqual(readdirSync(destino), []);
         assert.equal(saude().ok, false);
         assert.match(saude().detail ?? "", /raw\//);
+    });
+
+    it("interrompido no envio é falha, não sucesso", async () => {
+        const bin = join(raiz, "bin"); mkdirSync(bin);
+        writeFileSync(join(bin, "rclone"), `#!/bin/sh\ncase $1 in copyto) touch "${raiz}/enviando"; exec sleep 30;; esac\n`);
+        chmodSync(join(bin, "rclone"), 0o755);
+        const p = spawn("bash", [SCRIPT], { detached: true, stdio: "ignore", env: { ...process.env, BRAIN_HOME: vault, BRAIN_BACKUP_REMOTE: destino, PATH: `${bin}:${process.env["PATH"]}` } });
+        const fim = new Promise((r) => p.on("exit", r));
+        for (let i = 0; i < 200 && !existsSync(join(raiz, "enviando")); i++) await new Promise((r) => setTimeout(r, 50));
+        process.kill(-(p.pid ?? 0), "SIGTERM");
+        await fim;
+        assert.equal(saude().ok, false);
+        assert.match(saude().detail ?? "", /enviar.*interrompido/);
+    });
+
+    it("primeira vez, sem a pasta de destino; e cópia encolhida não apaga as antigas", () => {
+        rmSync(destino, { recursive: true });
+        assert.equal(rodar().status, 0);
+        for (let d = 1; d <= 9; d++) writeFileSync(join(destino, `second-brain-2020-01-0${d}.tar`), Buffer.alloc(1_000_000));
+        assert.equal(rodar().status, 1);
+        assert.equal(readdirSync(destino).length, 10);
+        assert.match(saude().detail ?? "", /menos da metade/);
     });
 
     it("Dropbox fora do ar vira falha na Saúde", () => {

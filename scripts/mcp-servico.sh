@@ -66,6 +66,10 @@ WorkingDirectory=$REPO
 ExecStart="$(command -v node)" --import tsx "$REPO/src/mcp-http.ts"
 Restart=always
 RestartSec=2
+# Se não subir, espaça as tentativas até 1 min; a falha vai para a Saúde.
+RestartSteps=5
+RestartMaxDelaySec=60
+ExecStopPost=-/bin/sh -c '[ "\$SERVICE_RESULT" = success ] || exec "\$0" saude registrar mcp falha "\$SERVICE_RESULT; journalctl --user -u brain-mcp"' "$REPO/bin/brain"
 MemoryMax=600M
 
 [Install]
