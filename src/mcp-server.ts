@@ -25,6 +25,7 @@ import {
 import { recordHealth } from "./health.js";
 import { buildVaultIndex, isVaultStale } from "./indexer.js";
 import { isSuperseded, isWikiPage, type NoteMeta } from "./frontmatter.js";
+import { problemaNaRelacao, type Relacao } from "./vault/relacao.js";
 import { saveNote } from "./notes.js";
 import { findNearestNotes, type NearestNotesResult } from "./revisao-similares.js";
 import { getSearchable, hybridSearch, lexicalSearch, listVaults, relatedWikiPage, type SearchHit } from "./store.js";
@@ -297,10 +298,19 @@ server.registerTool(
             };
         }
 
+        const relacao: Relacao | undefined = substitui !== undefined ? { nota: substitui, tipo: "substitui" }
+            : atualiza !== undefined ? { nota: atualiza, tipo: "atualiza" }
+            : undefined;
+        // Conferir antes de gravar: corrigir o caminho e repetir criaria uma segunda nota.
+        const problema = relacao === undefined ? null
+            : isValidSlug(vault) ? problemaNaRelacao(vault, relacao)
+            : "só funciona em projetos do vault central";
+        if (problema !== null) {
+            return { content: [{ type: "text", text: `Nada foi gravado: ${problema}.` }], isError: true };
+        }
+
         const result = saveNote(vault, vaultConfig, title, content, {
-            relacao: substitui !== undefined ? { nota: substitui, tipo: "substitui" }
-                : atualiza !== undefined ? { nota: atualiza, tipo: "atualiza" }
-                : undefined,
+            relacao,
             revisarEm: revisar_em,
         });
 

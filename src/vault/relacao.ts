@@ -57,22 +57,36 @@ function inserirAviso(texto: string, aviso: string): string {
     return `${cabecalho}\n${aviso}\n${texto.slice(cabecalho.length)}`;
 }
 
+/** A busca mostra `<projeto>/decisoes/x.md`; aqui o projeto já é conhecido. */
+function caminhoNoProjeto(slug: string, nota: string): string {
+    const semRaiz = nota.replace(/^projetos\//, "");
+    return semRaiz.startsWith(`${slug}/`) ? semRaiz.slice(slug.length + 1) : semRaiz;
+}
+
+/** Por que a relação não pode ser aplicada, ou `null`. Serve para conferir ANTES de gravar. */
+export function problemaNaRelacao(slug: string, relacao: Relacao): string | null {
+    const nota = caminhoNoProjeto(slug, relacao.nota);
+    if (!NOTA_ESCRITA.test(nota)) {
+        return `"${relacao.nota}" não é uma nota de decisoes/ ou aprendizados/ de ${slug}`;
+    }
+    return existsSync(join(projectDir(slug), nota)) ? null : `a nota "${relacao.nota}" não existe em ${slug}`;
+}
+
 /**
  * Marca a nota antiga. `notaNova` também é relativa ao projeto. Devolve o motivo se não der
  * (nunca lança): a nota nova já está gravada e não pode se perder por causa do vínculo.
  * Aplicar duas vezes dá no mesmo.
  */
 export function aplicarRelacao(slug: string, relacao: Relacao, notaNova: string): string | null {
-    if (!NOTA_ESCRITA.test(relacao.nota)) {
-        return `"${relacao.nota}" não é uma nota de decisoes/ ou aprendizados/`;
+    const problema = problemaNaRelacao(slug, relacao);
+    if (problema !== null) {
+        return problema;
     }
-    if (relacao.nota === notaNova) {
+    const nota = caminhoNoProjeto(slug, relacao.nota);
+    if (nota === notaNova) {
         return "a nota não pode apontar para ela mesma";
     }
-    const path = join(projectDir(slug), relacao.nota);
-    if (!existsSync(path)) {
-        return `a nota "${relacao.nota}" não existe em ${slug}`;
-    }
+    const path = join(projectDir(slug), nota);
 
     try {
         const nome = basename(notaNova, ".md");

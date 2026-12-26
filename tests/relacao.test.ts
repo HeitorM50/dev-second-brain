@@ -9,7 +9,7 @@ import { saveNote, type SavedNote } from "../src/notes.js";
 import { initVault } from "../src/vault/init.js";
 import { projectDir } from "../src/vault/paths.js";
 import { addProject } from "../src/vault/projects.js";
-import { aplicarRelacao, semAvisoDeRelacao } from "../src/vault/relacao.js";
+import { aplicarRelacao, problemaNaRelacao, semAvisoDeRelacao } from "../src/vault/relacao.js";
 import { validarDecisoes } from "../src/vault/revisao-agente.js";
 
 const ANTIGA = "---\ndata: 2026-08-11\nprojeto: app\nstatus: ativo\n---\n\n# Usar bge-m3\n\n## O que ficou decidido\nbge-m3 local.\n";
@@ -78,6 +78,15 @@ describe("decisão nova muda uma antiga", () => {
         assert.equal(readFileSync(join(raiz, "vault", "fora.md"), "utf-8"), ANTIGA);
         // O commit do vault põe o rodapé do projeto; o que importa é a decisão não ter sido marcada.
         assert.ok(ler().startsWith(ANTIGA));
+    });
+
+    it("aceita o caminho como a busca o mostra, com o projeto na frente", () => {
+        for (const nota of ["app/decisoes/antiga.md", "projetos/app/decisoes/antiga.md", "decisoes/antiga.md"]) {
+            assert.equal(problemaNaRelacao("app", { nota, tipo: "atualiza" }), null, nota);
+        }
+        assert.match(problemaNaRelacao("app", { nota: "outro/decisoes/antiga.md", tipo: "atualiza" }) ?? "", /não é uma nota/);
+        assert.equal(aplicarRelacao("app", { nota: "app/decisoes/antiga.md", tipo: "atualiza" }, "decisoes/q8.md"), null);
+        assert.equal(parseFrontmatter(ler()).meta.updatedBy, "q8");
     });
 
     it("revisar_em entra no cabeçalho; data inválida é recusada sem gravar", () => {
