@@ -26,12 +26,13 @@ import { recordHealth } from "./health.js";
 import { buildVaultIndex, isVaultStale } from "./indexer.js";
 import { isSuperseded, isWikiPage, type NoteMeta } from "./frontmatter.js";
 import { problemaNaRelacao, type Relacao } from "./vault/relacao.js";
+import { registrarLeitura } from "./leituras.js";
 import { saveNote } from "./notes.js";
 import { findNearestNotes, type NearestNotesResult } from "./revisao-similares.js";
 import { getSearchable, hybridSearch, lexicalSearch, listVaults, relatedWikiPage, type SearchHit } from "./store.js";
 import { commitVault } from "./vault/git.js";
 import { expandHome, isValidSlug, projectDir } from "./vault/paths.js";
-import { addProject, getProject } from "./vault/projects.js";
+import { addProject, getProject, projectForPath } from "./vault/projects.js";
 import {
     listVaultFiles,
     loadVaultConfig,
@@ -189,6 +190,7 @@ server.registerTool(
         },
     },
     async ({ query, vault, limit, since, until }) => {
+        registrarLeitura(vault, projectForPath(process.cwd())?.slug);
         const refresh = await refreshIfStale(vault);
         const searchable = getSearchable(vault);
         const chunks = searchable.chunks;

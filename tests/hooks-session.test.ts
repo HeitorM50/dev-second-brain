@@ -205,6 +205,35 @@ describe("hooks do Claude Code", () => {
             assert.doesNotMatch(saida.hookSpecificOutput.additionalContext, /Propostas pendentes/);
         });
 
+        it("traz os títulos das decisões, sem passar do teto nem cortar o estado", () => {
+            const dir = join(vaultDir, "projetos", SLUG, "decisoes");
+            mkdirSync(dir, { recursive: true });
+            for (let i = 0; i < 200; i++) {
+                writeFileSync(join(dir, `n${i}.md`), `# Decisão ${i} com um título de tamanho bem comum\n`);
+            }
+            writeFileSync(join(vaultDir, "projetos", SLUG, "estado.md"), `# Estado\n${"- item do estado\n".repeat(100)}FIM-DO-ESTADO\n`);
+
+            const r = brain(["hook", "session-start"], payload(repoDir, "/dev/null", "SessionStart"));
+            const contexto = (JSON.parse(r.stdout) as {
+                hookSpecificOutput: { additionalContext: string };
+            }).hookSpecificOutput.additionalContext;
+            assert.match(contexto, /FIM-DO-ESTADO/);
+            assert.match(contexto, /- Decisão \d+ com um título/);
+            assert.match(contexto, /e mais \d+ mais antigos/);
+            assert.ok(contexto.length <= 9_000, String(contexto.length));
+
+            const puro = brain(["estado", SLUG]).stdout;
+            assert.doesNotMatch(puro, /Decisão \d+/, "o estado puro pode voltar por --set");
+            assert.match(brain(["estado", SLUG, "--com-notas"]).stdout, /Decisão \d+/);
+        });
+
+        it("nota ilegível tira os títulos, mas o estado continua chegando", () => {
+            mkdirSync(join(vaultDir, "projetos", SLUG, "decisoes", "pasta.md"), { recursive: true });
+            writeFileSync(join(vaultDir, "projetos", SLUG, "estado.md"), "# Estado\n- segue aqui\n");
+            const r = brain(["hook", "session-start"], payload(repoDir, "/dev/null", "SessionStart"));
+            assert.match(r.stdout, /segue aqui/);
+        });
+
         it("inclui só a seção do projeto em revisao-pendente.md", () => {
             writeFileSync(
                 join(vaultDir, "revisao-pendente.md"),

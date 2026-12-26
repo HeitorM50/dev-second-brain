@@ -1,13 +1,15 @@
 import { readHealth, recordHealth } from "../../health.js";
+import { contarLeituras } from "../../leituras.js";
 import { run as atualizarPainel } from "./painel.js";
 
-export const description = "Registra na Saúde o resultado de um job (usado pelos scripts agendados).";
+export const description = "Mostra a Saúde; com `registrar`, grava o resultado de um job agendado.";
 
 const COMPONENTE = /^[a-z0-9-]+$/;
 const MAX_DETALHE = 300;
 
 function printUsage(stream: NodeJS.WriteStream): void {
-    stream.write("Uso: brain saude registrar <componente> <ok|falha> [detalhe]\n");
+    stream.write("Uso: brain saude   (situação de cada componente e buscas em 30 dias)\n"
+        + "     brain saude registrar <componente> <ok|falha> [detalhe]\n");
 }
 
 /**
@@ -21,6 +23,14 @@ function limparDetalhe(texto: string): string {
 export async function run(args: string[]): Promise<number> {
     if (args.includes("--help") || args.includes("-h")) {
         printUsage(process.stdout);
+        return 0;
+    }
+
+    if (args.length === 0) {
+        for (const [nome, { ok, at, detail }] of Object.entries(readHealth())) {
+            process.stdout.write(`${ok ? "ok   " : "FALHA"} ${nome} (${at})${detail !== undefined ? ` — ${detail}` : ""}\n`);
+        }
+        process.stdout.write(`Buscas nas notas em 30 dias: ${contarLeituras()}\n`);
         return 0;
     }
 

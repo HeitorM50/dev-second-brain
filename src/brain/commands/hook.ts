@@ -19,6 +19,7 @@ import { appendLog } from "../../vault/log.js";
 import { brainHome, internalDir } from "../../vault/paths.js";
 import { podeSerProjeto, projetoDaSessao } from "../../vault/descoberta.js";
 import { type Project, projectForPath } from "../../vault/projects.js";
+import { indiceNotas } from "../../vault/indice-notas.js";
 import { withLock } from "../../vault/lock.js";
 import { lerTranscript, type TranscriptResumo } from "../../vault/transcript.js";
 
@@ -31,6 +32,8 @@ const CLAUDE_TIMEOUT_MS = 180_000;
 // Maior que o timeout do modelo: uma sessão espera a anterior terminar, não desiste antes dela.
 const LOCK_TIMEOUT_MS = 5 * 60_000;
 const STDIN_TIMEOUT_MS = 2_000;
+/** O Claude Code corta a saída de hook perto de 10 mil caracteres; fica uma folga. */
+const MAX_CONTEXTO = 9_000;
 const BIN_BRAIN = resolve(import.meta.dirname, "..", "..", "..", "bin", "brain");
 
 function printUsage(stream: NodeJS.WriteStream): void {
@@ -146,10 +149,6 @@ function montarContexto(project: Project): string | null {
     const estado = readEstado(project.slug)?.trim() ?? "";
     const pendentes = propostasPendentes(project.slug);
 
-    if (estado.length === 0 && pendentes === null) {
-        return null;
-    }
-
     const partes: string[] = [`# Segundo cérebro — projeto "${project.slug}"`];
     if (estado.length > 0) {
         partes.push(estado);
@@ -165,7 +164,16 @@ function montarContexto(project: Project): string | null {
             ].join("\n"),
         );
     }
-    return partes.join("\n\n");
+    // Por último, e com o que sobrar do teto: o estado nunca é cortado por causa dos títulos.
+    try {
+        const indice = indiceNotas(project.slug, MAX_CONTEXTO - partes.join("\n\n").length - 2);
+        if (indice !== null) {
+            partes.push(indice);
+        }
+    } catch {
+        // Uma nota ilegível tira os títulos, não o estado.
+    }
+    return partes.length > 1 ? partes.join("\n\n") : null;
 }
 
 /** Dispara, sem esperar, a recuperação de payloads órfãos — só se houver algum. */

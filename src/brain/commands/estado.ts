@@ -2,7 +2,10 @@ import { readEstado, writeEstado } from "../../vault/estado.js";
 import { commitVault } from "../../vault/git.js";
 import { projetoDaSessao } from "../../vault/descoberta.js";
 import { contextoEstado, gravarEstadoDoLog, projetosComEstadoAtrasado } from "../../vault/estado-log.js";
+import { indiceNotas } from "../../vault/indice-notas.js";
 import { getProject, projectForPath } from "../../vault/projects.js";
+
+const MAX_INDICE = 6_000;
 
 export const description = "Exibe ou atualiza (via --set e stdin) o estado.md de um projeto.";
 
@@ -10,7 +13,7 @@ function printUsage(stream: NodeJS.WriteStream): void {
     stream.write(
         [
             "Uso:",
-            "  brain estado [slug]",
+            "  brain estado [slug] [--com-notas]   (--com-notas acrescenta os títulos das decisões)",
             "  brain estado <slug> --set   (lê o novo estado do stdin)",
             "Job diário (log de workers → estado):",
             "  brain estado precisa          (slugs com log mais novo que o estado; exit 1 se nenhum)",
@@ -27,6 +30,15 @@ async function readStdin(): Promise<string> {
         chunks.push(typeof chunk === "string" ? Buffer.from(chunk) : (chunk as Buffer));
     }
     return Buffer.concat(chunks).toString("utf-8");
+}
+
+/** Os títulos só saem a pedido: quem lê o estado para regravar com --set não pode levá-los junto. */
+function imprimir(slug: string, comNotas: boolean): void {
+    process.stdout.write(readEstado(slug) ?? "");
+    const indice = comNotas ? indiceNotas(slug, MAX_INDICE) : null;
+    if (indice !== null) {
+        process.stdout.write(`\n---\n(Daqui para baixo não faz parte do estado.md.)\n\n${indice}\n`);
+    }
 }
 
 export async function run(args: string[]): Promise<number> {
@@ -58,10 +70,13 @@ export async function run(args: string[]): Promise<number> {
 
     let slug: string | undefined;
     let setMode = false;
+    let comNotas = false;
 
     for (const arg of args) {
         if (arg === "--set") {
             setMode = true;
+        } else if (arg === "--com-notas") {
+            comNotas = true;
         } else if (arg.startsWith("-")) {
             process.stderr.write(`Flag desconhecida: "${arg}".\n`);
             printUsage(process.stderr);
@@ -102,10 +117,7 @@ export async function run(args: string[]): Promise<number> {
         if (project === null) {
             return 0;
         }
-        const content = readEstado(project.slug);
-        if (content !== null) {
-            process.stdout.write(content);
-        }
+        imprimir(project.slug, comNotas);
         return 0;
     }
 
@@ -115,9 +127,6 @@ export async function run(args: string[]): Promise<number> {
         return 1;
     }
 
-    const content = readEstado(project.slug);
-    if (content !== null) {
-        process.stdout.write(content);
-    }
+    imprimir(project.slug, comNotas);
     return 0;
 }

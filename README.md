@@ -226,7 +226,7 @@ brain projetos add meu-projeto --repo ~/Projects/meu-projeto --ritmo semanal --r
 |---|---|
 | `brain init` | cria o vault e o git local (idempotente) |
 | `brain projetos` · `projetos add <slug> --repo <caminho> [--nome N] [--ritmo R] [--reuniao D]` | lista ou registra projetos |
-| `brain estado [slug]` · `estado <slug> --set` | mostra o `estado.md` (do projeto da pasta atual, se omitir o slug) ou o reescreve com o texto do stdin |
+| `brain estado [slug] [--com-notas]` · `estado <slug> --set` | mostra o `estado.md` (do projeto da pasta atual, se omitir o slug) ou o reescreve com o texto do stdin |
 | `brain log [slug] --titulo <t>` | acrescenta uma entrada ao log do dia (corpo no stdin) |
 | `brain hook session-start` · `session-end` | os hooks do Claude Code |
 | `brain painel` | regenera as seções automáticas do `Início.md` |
