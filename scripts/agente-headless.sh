@@ -156,6 +156,8 @@ limpar_md() {
 
 falhas=0
 primeira_falha=""
+slug=""
+slugs=""
 # Conta a falha e guarda a primeira, que é a que vai para o painel.
 falhou() {
     falhas=$((falhas + 1))
@@ -163,12 +165,30 @@ falhou() {
     [ -n "$primeira_falha" ] || primeira_falha="$slug: $1"
 }
 
+# Roda em qualquer saída, inclusive se o job for morto no meio.
+ao_sair() {
+    local codigo=$?
+    [ "$codigo" -eq 0 ] || falhou "${motivo:-parou antes de terminar}"
+    # Sem projeto nenhum na rodada não há o que afirmar: a Saúde fica como estava.
+    if [ -z "$seco" ] && [ -n "$slugs" ]; then
+        if [ "$falhas" -gt 0 ]; then
+            registrar_saude "agente-$tarefa" falha "$falhas falha(s); $primeira_falha"
+        else
+            registrar_saude "agente-$tarefa" ok
+        fi
+    fi
+    exit "$codigo"
+}
+trap ao_sair EXIT
+
 if [ -n "$seco" ]; then
     slugs=$seco
 else
     slugs=$("$brain" "${listar[@]}" 2>/dev/null || true)
 fi
 for slug in $slugs; do
+    # O que não couber no prazo continua pendente e volta na próxima rodada.
+    tempo_sobrando || { echo "prazo do job acabou; o resto fica para a próxima"; break; }
     echo "-- $slug"
     ctx=$("$brain" "${contexto[@]}" "$slug") || { falhou "contexto falhou"; continue; }
 
@@ -194,15 +214,6 @@ $ctx
     fi
     "$brain" "${salvar[@]}" "$slug" <<< "$saida" || { falhou "salvar falhou"; continue; }
 done
-
-# Sem projeto nenhum na rodada não há o que afirmar: a Saúde fica como estava.
-if [ -z "$seco" ] && [ -n "$slugs" ]; then
-    if [ "$falhas" -gt 0 ]; then
-        registrar_saude "agente-$tarefa" falha "$falhas falha(s); $primeira_falha"
-    else
-        registrar_saude "agente-$tarefa" ok
-    fi
-fi
 
 echo "== fim ($falhas falha(s))"
 exit 0

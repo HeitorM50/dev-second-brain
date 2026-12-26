@@ -161,6 +161,34 @@ describe("saúde dos agentes agendados", () => {
         assert.equal(rodar(BRAIN, ["importar", "pendentes"]).stdout, antes);
     });
 
+    it("claude que não termina vira falha antes de o Orca matar o job", () => {
+        projetoComLog("alfa");
+        claudeFalso("exec sleep 30");
+        process.env["BRAIN_PRAZO_JOB"] = "4";
+        try {
+            script("agente-headless.sh", "revisao");
+        } finally {
+            delete process.env["BRAIN_PRAZO_JOB"];
+        }
+        assert.equal(saude()["agente-revisao"]?.ok, false);
+        assert.match(saude()["agente-revisao"]?.detail ?? "", /tempo esgotado/);
+    });
+
+    for (const [nome, args, componente] of [
+        ["agente-headless.sh", "revisao", "agente-revisao"],
+        ["caixa-headless.sh", "", "agente-caixa"],
+    ] as const) {
+        it(`${nome}: job morto no meio (SIGTERM) nunca fica verde`, () => {
+            projetoComLog("alfa");
+            writeFileSync(join(vault, "caixa.md"), "# Caixa de entrada\n\n2026-12-25 10:00 • comprar pão\n");
+            // O próprio `claude` falso mata o script que o chamou, no meio da chamada.
+            claudeFalso('kill -TERM "$ALVO"; sleep 0.3; echo "[]"');
+            rodar("bash", ["-c", `export ALVO=$$; exec bash "${join(REPO, "scripts", nome)}" ${args}`]);
+            assert.equal(saude()[componente]?.ok, false);
+            assert.match(saude()[componente]?.detail ?? "", /interrompid/);
+        });
+    }
+
     it("comando recusa status desconhecido", () => {
         const r = rodar(BRAIN, ["saude", "registrar", "x", "talvez"]);
         assert.equal(r.status, 2);

@@ -84,9 +84,12 @@ carregar_existentes() {
         }
       }
     } catch {
-      // saída não-JSON (ex.: ORCA_BIN=echo): considera lista vazia
+      process.exit(1); // saída que não dá para ler não é o mesmo que "nenhuma automação"
     }
-  ')"
+  ')" || {
+    echo "Não consegui listar as automações do Orca: resposta ilegível. Nada foi criado." >&2
+    exit 1
+  }
 }
 
 automacao_existe() {

@@ -49,13 +49,14 @@ ao_sair() {
     if [[ $codigo -eq 0 ]]; then
         registrar_saude agente-importar ok
     else
-        registrar_saude agente-importar falha "$falhas falha(s)${motivo:+; $motivo}"
+        registrar_saude agente-importar falha "$falhas falha(s); ${motivo:-parou antes de terminar}"
     fi
     exit "$codigo"
 }
 [[ $seco -eq 1 ]] || trap ao_sair EXIT
 
 while IFS=$'\t' read -r origem id; do
+    tempo_sobrando || { echo "prazo do job acabou; o resto fica para a próxima"; break; }
     echo "-- $origem $id"
     dados=$("$brain" importar contexto "$origem" "$id")
     prompt="Você faz a triagem de uma conversa antiga do Heitor com um assistente de IA.
