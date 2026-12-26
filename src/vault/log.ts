@@ -1,16 +1,10 @@
 import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { dataLocal } from "../datas.js";
 import { projectDir } from "./paths.js";
 
 function pad2(n: number): string {
     return String(n).padStart(2, "0");
-}
-
-function formatDateYmd(date: Date): string {
-    const year = String(date.getFullYear()).padStart(4, "0");
-    const month = pad2(date.getMonth() + 1);
-    const day = pad2(date.getDate());
-    return `${year}-${month}-${day}`;
 }
 
 function formatTimeHm(date: Date): string {
@@ -56,7 +50,7 @@ export function appendLog(
     const logDir = join(projectDir(slug), "log");
     mkdirSync(logDir, { recursive: true });
 
-    const filePath = join(logDir, `${formatDateYmd(when)}.md`);
+    const filePath = join(logDir, `${dataLocal(when)}.md`);
     const body = entry.corpo.replace(/\r\n/g, "\n").trimEnd();
     const block =
         body.length > 0

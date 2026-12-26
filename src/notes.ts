@@ -7,6 +7,7 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 
+import { dataLocal } from "./datas.js";
 import { commitVault } from "./vault/git.js";
 import { brainHome, isValidSlug } from "./vault/paths.js";
 import { getProject } from "./vault/projects.js";
@@ -84,7 +85,7 @@ export function saveNote(
         return { error: "Caminho de destino inválido — a nota ficaria fora da pasta do vault." };
     }
 
-    const today = new Date().toISOString().slice(0, 10);
+    const today = dataLocal();
     const body = content.trim();
 
     // Front-matter: metadados que a busca semântica não deduz do texto — data para
