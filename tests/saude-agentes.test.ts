@@ -106,6 +106,16 @@ describe("saúde dos agentes agendados", () => {
         assert.match(readFileSync(join(vault, "Início.md"), "utf-8"), /agente-revisao: ok/);
     });
 
+    it("ruído do mise no stdout não entra no markdown gravado", () => {
+        projetoComLog("alfa");
+        // Estado igual ao modelo inicial: é o caso que o job `estado` pode reescrever.
+        writeFileSync(join(vault, "projetos", "alfa", "estado.md"), "");
+        claudeFalso('printf "mise ~/x tools: claude\\n# Estado — alfa\\n\\n## Onde parei\\n- a\\n\\n## Próximo passo\\n- b\\n\\n## Em aberto\\n- c\\n"');
+        script("agente-headless.sh", "estado");
+        assert.equal(saude()["agente-estado"]?.ok, true);
+        assert.match(readFileSync(join(vault, "projetos", "alfa", "estado.md"), "utf-8"), /^# Estado — alfa\n/);
+    });
+
     it("--seco é ensaio: não mexe na Saúde", () => {
         projetoComLog("alfa");
         claudeFalso("exit 1");

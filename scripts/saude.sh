@@ -15,6 +15,8 @@ chamar_claude() {
     erros=$(mktemp)
     resposta=$("$claude_bin" "$@" 2>"$erros") || codigo=$?
     cat "$erros" >&2
+    # O mise às vezes escreve no stdout, junto da resposta: sem isto iria parar na nota.
+    resposta=$(grep -vE '^mise (~|/|by |⇢|█)' <<< "$resposta" || true)
     if [ "$codigo" -ne 0 ]; then
         # O mise imprime o log dele antes de tudo; o erro real vem no fim.
         motivo=$(printf '%s\n%s\n' "$(cat "$erros")" "$resposta" | grep -v '^mise' | tr '\n' ' ' || true)
