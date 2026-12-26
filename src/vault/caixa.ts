@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { accessSync, constants as fsConstants, existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { recordHealth } from "../health.js";
+import { registrarEventoCriado } from "./agenda-concluidas.js";
 import { commitVault } from "./git.js";
 import { withLockSync } from "./lock.js";
 import { lerArquivosInbox } from "./inbox.js";
@@ -636,6 +637,8 @@ function aplicarClassificacoesSemTrava(inputs: AplicarItemInput[]): AplicarResul
                         });
                         eventos[id] = eventId;
                         writeEventos(eventos);
+                        // Para o `brain hoje` tirar da agenda quando a pendência for concluída.
+                        registrarEventoCriado({ ref: eventId, titulo, data: dataValida });
                         itemRes.eventId = eventId;
                     } catch (error) {
                         const msg = error instanceof Error ? error.message : String(error);

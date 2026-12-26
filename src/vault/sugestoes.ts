@@ -13,12 +13,13 @@ import { basename, dirname, join } from "node:path";
 import { esfriando, ultimaAtividade } from "./atividade.js";
 import { pendenciasPath } from "./caixa.js";
 import { readEstado } from "./estado.js";
+import { parsePendenciaBody, parsePendenciasDetalhadas } from "./pendencias.js";
 import { formatLocalYmd } from "./fila.js";
 import { parseVaultFrontmatter } from "./frontmatter.js";
 import { commitVault } from "./git.js";
 import { withLockSync } from "./lock.js";
 import { renderSection } from "./painel.js";
-import { projectDir } from "./paths.js";
+import { internalDir, projectDir } from "./paths.js";
 import { getProject, isRitmoLivre, listProjects, type Project } from "./projects.js";
 
 export const MAX_SUGESTOES = 3;
@@ -26,6 +27,8 @@ export const RETENCAO_SEMANAS = 4;
 const RETENCAO_DIAS = RETENCAO_SEMANAS * 7;
 const MS_PER_DAY = 86_400_000;
 const MAX_DECISOES_CONTEXTO = 15;
+/** As sugestões são semanais: passados 10 dias, a rodada falhou e o texto já não descreve o projeto. */
+const VALIDADE_PAINEL_DIAS = 10;
 const MAX_LOGS_CONTEXTO = 20;
 
 const BLOCK_DATE_HEADER_RE = /^##\s+(\d{4}-\d{2}-\d{2})\b/;
@@ -39,6 +42,8 @@ const PENDENCIA_UNCHECKED_RE = /^\s*-\s+\[\s\]\s+(.+)$/;
 export type SugestaoItem = {
     texto: string;
     porque: string;
+    /** Pendência aberta que a sugestão resolve, copiada da lista. Concluída, a sugestão some do painel. */
+    pendencia?: string;
 };
 
 export type BlocoSugestoes = {
@@ -488,16 +493,41 @@ export function contextoSugestoes(slug: string, agora = new Date()): string {
     return `${lines.join("\n").trimEnd()}\n`;
 }
 
+function pendenciaDasSugestoesPath(): string {
+    return join(internalDir(), "sugestoes-pendencia.json");
+}
+
+/** slug → texto da sugestão → pendência que ela resolve. */
+function lerPendenciaDasSugestoes(): Record<string, Record<string, string>> {
+    try {
+        const dados: unknown = JSON.parse(readFileSync(pendenciaDasSugestoesPath(), "utf-8"));
+        return typeof dados === "object" && dados !== null ? (dados as Record<string, Record<string, string>>) : {};
+    } catch {
+        return {};
+    }
+}
+
+function textosDePendencias(feitas: boolean): Set<string> {
+    if (!existsSync(pendenciasPath())) {
+        return new Set();
+    }
+    const { itens } = parsePendenciasDetalhadas(readFileSync(pendenciasPath(), "utf-8"), new Date());
+    return new Set(itens.filter((i) => i.feito === feitas).map((i) => i.texto));
+}
+
 /** Atualiza a seção `sugestoes` do painel `Início.md` com a primeira sugestão de cada projeto ativo. */
-export function atualizarPainelSugestoes(): void {
+export function atualizarPainelSugestoes(agora = new Date()): void {
+    const pendenciaDe = lerPendenciaDasSugestoes();
+    const feitas = textosDePendencias(true);
     const ativos = listProjects().filter((p) => p.status === "ativo" && !isRitmoLivre(p));
     const lines: string[] = ["## Sugestões", ""];
     let count = 0;
 
     for (const project of ativos) {
-        const blocos = lerSugestoes(project.slug);
-        const primeiroBloco = blocos.find((b) => b.itens.length > 0);
-        const primeira = primeiroBloco?.itens[0];
+        const primeira = lerSugestoes(project.slug)
+            .filter((b) => (diffDaysLocal(b.data, agora) ?? Infinity) <= VALIDADE_PAINEL_DIAS)
+            .flatMap((b) => b.itens)
+            .find((item) => !feitas.has(pendenciaDe[project.slug]?.[item.texto] ?? ""));
         if (primeira === undefined) {
             continue;
         }
@@ -507,7 +537,7 @@ export function atualizarPainelSugestoes(): void {
     }
 
     if (count === 0) {
-        lines.push("Nenhuma sugestão registrada.");
+        lines.push("Nenhuma sugestão atual.");
     }
 
     renderSection("sugestoes", lines.join("\n"));
@@ -532,6 +562,8 @@ export function salvarSugestoes(
     }
 
     const normalizados: SugestaoItem[] = [];
+    const abertas = textosDePendencias(false);
+    const ligadas: Record<string, string> = {};
     for (const item of itens) {
         if (typeof item !== "object" || item === null) {
             throw new Error("Cada sugestão deve ser um objeto { texto, porque }.");
@@ -542,6 +574,10 @@ export function salvarSugestoes(
             throw new Error("Cada sugestão deve ter os campos não vazios \"texto\" e \"porque\".");
         }
         normalizados.push({ texto, porque });
+        const citada = typeof item.pendencia === "string" ? parsePendenciaBody(item.pendencia).texto : "";
+        if (abertas.has(citada)) {
+            ligadas[texto] = citada; // só vale pendência que existe de verdade
+        }
     }
 
     if (normalizados.length === 0) {
@@ -572,9 +608,13 @@ export function salvarSugestoes(
 
         mantidos.sort((a, b) => b.data.localeCompare(a.data));
         writeAtomic(targetPath, formatSugestoesMarkdown(project.nome, mantidos));
+        writeAtomic(
+            pendenciaDasSugestoesPath(),
+            `${JSON.stringify({ ...lerPendenciaDasSugestoes(), [project.slug]: ligadas }, null, 2)}\n`,
+        );
     });
 
-    atualizarPainelSugestoes();
+    atualizarPainelSugestoes(agora);
     commitVault(`sugestoes(${project.slug}): salva sugestões (${hojeYmd})`);
 
     return {

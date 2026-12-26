@@ -1,3 +1,4 @@
+import { semConcluidas } from "../../vault/agenda-concluidas.js";
 import { consultarAgenda, defaultAgendaRange } from "../../vault/agenda.js";
 import { isValidIsoDate } from "../../vault/pendencias.js";
 
@@ -89,7 +90,8 @@ export async function run(args: string[]): Promise<number> {
         return 2;
     }
 
-    const resposta = consultarAgenda({ de: resolvedDe, ate: resolvedAte, agora });
+    const consulta = consultarAgenda({ de: resolvedDe, ate: resolvedAte, agora });
+    const resposta = { ...consulta, eventos: semConcluidas(consulta.eventos, (e) => e) };
 
     if (asJson) {
         process.stdout.write(`${JSON.stringify(resposta, null, 2)}\n`);

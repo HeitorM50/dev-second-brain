@@ -3,6 +3,7 @@
 // desenha é o plugin do Obsidian. O plano de estudo é escrito na agenda (pelo
 // Claude); aqui nada é planejado, só mostrado.
 
+import { semConcluidas } from "./agenda-concluidas.js";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -278,7 +279,10 @@ export function montarFoco(opts: { agora?: Date; forcar?: boolean } = {}): Foco 
         return { ...agendaDoCache(cache?.foco ?? null, hoje, agora), aberto, erro: resultado.reason };
     }
 
-    const eventos = resultado.events.map(paraEventoFoco).filter((e): e is EventoFoco => e !== null);
+    const eventos = semConcluidas(
+        resultado.events.map(paraEventoFoco).filter((e): e is EventoFoco => e !== null),
+        (e) => e,
+    );
     const meta = escolherMeta(eventos, hoje);
     const dias = Array.from({ length: 7 }, (_, i) => somarDias(hoje, i + 1));
 

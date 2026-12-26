@@ -11,6 +11,8 @@ import {
     listarPendenciasAte,
     type PendenciaComData,
 } from "../../vault/caixa.js";
+import { limparEventosConcluidos, semConcluidas } from "../../vault/agenda-concluidas.js";
+import { atualizarPainelSugestoes } from "../../vault/sugestoes.js";
 import { commitVault } from "../../vault/git.js";
 import { painelPath, renderSection } from "../../vault/painel.js";
 
@@ -179,11 +181,23 @@ export async function run(args: string[]): Promise<number> {
     const amanhaDate = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate() + 1);
     const amanhaIso = formatLocalIsoDate(amanhaDate);
 
-    const calendar = fetchCalendarEvents();
+    // Antes de ler a agenda: o que já foi concluído sai do Google e da lista.
+    limparEventosConcluidos(agora);
+    const bruto = fetchCalendarEvents();
+    const calendar = bruto.ok
+        ? {
+            ...bruto,
+            events: semConcluidas(bruto.events, (e) => ({
+                titulo: e.title,
+                data: toLocalCalendarParts(e.start, e.allDay).date,
+            })),
+        }
+        : bruto;
     const pendencias = listarPendenciasAte(amanhaIso, agora);
     const markdown = buildHojeSection(agora, calendar, pendencias);
 
     renderSection("hoje", markdown);
+    atualizarPainelSugestoes(agora);
     commitVault("hoje: atualiza");
 
     if (calendar.ok) {
