@@ -9,7 +9,7 @@ import { saveNote, type SavedNote } from "../src/notes.js";
 import { initVault } from "../src/vault/init.js";
 import { projectDir } from "../src/vault/paths.js";
 import { addProject } from "../src/vault/projects.js";
-import { aplicarRelacao } from "../src/vault/relacao.js";
+import { aplicarRelacao, semAvisoDeRelacao } from "../src/vault/relacao.js";
 import { validarDecisoes } from "../src/vault/revisao-agente.js";
 
 const ANTIGA = "---\ndata: 2026-08-11\nprojeto: app\nstatus: ativo\n---\n\n# Usar bge-m3\n\n## O que ficou decidido\nbge-m3 local.\n";
@@ -58,6 +58,14 @@ describe("decisão nova muda uma antiga", () => {
         assert.equal(meta.status, "ativo");
         assert.equal(meta.updatedBy, "q8");
         assert.equal(ler().split("Atualizada em parte por [[projetos/app/decisoes/q8|q8]]").length - 1, 1);
+    });
+
+    it("o aviso não entra no texto indexado: a busca acha a nota como antes", () => {
+        const antes = parseFrontmatter(ler()).body;
+        aplicarRelacao("app", { nota: "decisoes/antiga.md", tipo: "atualiza" }, "decisoes/q8.md");
+        const depois = parseFrontmatter(ler()).body;
+        assert.notEqual(depois, antes);
+        assert.equal(semAvisoDeRelacao(depois), antes);
     });
 
     it("alvo inexistente, fora do projeto ou gerado: a nota nova é salva, com aviso", () => {

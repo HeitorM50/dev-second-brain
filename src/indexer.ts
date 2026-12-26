@@ -10,6 +10,7 @@ import { mapWithConcurrency } from "./concurrency.js";
 import { parseFrontmatter, type NoteMeta } from "./frontmatter.js";
 import { BULK_EMBED_TIMEOUT_MS, embed, EMBEDDING_MODEL } from "./embed.js";
 import { hashText, loadEmbeddingCache, loadIndex, saveIndex, type IndexedChunk } from "./store.js";
+import { semAvisoDeRelacao } from "./vault/relacao.js";
 import { listVaultFiles, type VaultConfig } from "./vaults.js";
 
 const MIN_CHUNK_LENGTH = 120;
@@ -175,7 +176,8 @@ export async function buildVaultIndex(vault: string, config: VaultConfig): Promi
     for (const file of files) {
         const raw = readFileSync(file.path, "utf-8");
         // O front-matter sai do texto embeddado: é metadado estruturado, não conteúdo.
-        const { meta, body: content } = parseFrontmatter(raw);
+        const { meta, body } = parseFrontmatter(raw);
+        const content = semAvisoDeRelacao(body);
         // Ordem importa: juntar os pequenos primeiro, depois dividir os grandes —
         // o inverso faria a fusão desfazer as divisões recém-criadas.
         const rawChunks = chunkByHeading(content);

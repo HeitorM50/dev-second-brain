@@ -21,6 +21,15 @@ export function isTipoRelacao(valor: unknown): valor is TipoRelacao {
     return valor === "substitui" || valor === "atualiza";
 }
 
+/**
+ * Tira do corpo os avisos "Atualizada em parte por". Eles são para quem lê a nota no Obsidian;
+ * na busca, o mesmo aviso já vem do cabeçalho (`atualizada_por`). Indexados, diluíam a nota
+ * antiga: o Recall@1 do eval caiu de 70% para 63% com só duas notas marcadas.
+ */
+export function semAvisoDeRelacao(corpo: string): string {
+    return corpo.replace(/\n\n> Atualizada em parte por \[\[[^\n]*/g, "");
+}
+
 /** Só notas escritas, direto na pasta: exclui `../`, e também o wiki, que é regerado. */
 const NOTA_ESCRITA = /^(decisoes|aprendizados)\/[^/\\]+\.md$/;
 
