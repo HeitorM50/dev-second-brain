@@ -41,7 +41,7 @@ beforeEach(() => {
     initVault();
     execFileSync("git", ["init", "-q", repo]);
     commit("antes da reunião", "2026-12-20T10:00:00-03:00");
-    hash = commit("feat: rover", "2026-12-23T10:00:00-03:00");
+    hash = commit("feat: rover\n\nMalha OmniLRS, licença BSD-3.", "2026-12-23T10:00:00-03:00");
     const dir = join(vault, "projetos", "ic");
     mkdirSync(join(dir, "roadmaps"), { recursive: true });
     mkdirSync(join(dir, "log"), { recursive: true });
@@ -62,6 +62,7 @@ describe("roadmap marca sozinho o que tem prova", () => {
         };
         assert.deepEqual(ctx.tarefas.map((t) => t.texto),
             ["Fazer o commit do rover", "Mandar os vídeos ao professor", "Publicar no site"]);
+        assert.match(ctx.provas.find((p) => p.id === hash)?.texto ?? "", /licença BSD-3/);
         assert.deepEqual(ctx.provas.map((p) => p.id).sort(), [hash, "2026-12-23 14:21"].sort());
     });
 

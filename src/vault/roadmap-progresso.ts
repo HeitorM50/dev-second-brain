@@ -4,6 +4,7 @@
 // arquivo para marcar. O modelo aponta a tarefa e a prova; o código confere se a prova existe
 // NAQUELE ciclo, e é só ele que escreve. Sem prova válida, a tarefa continua aberta.
 
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -20,7 +21,7 @@ type Visto = { arquivo: string; hash: string; provas: string[] };
 
 const ABERTA = /^(\s*[-*+]\s+)\[\s\]\s+(.+)$/;
 const ENTRADA_LOG = /^## (\d{2}:\d{2}) · (.+)$/;
-const MAX_TEXTO_LOG = 1_200;
+const MAX_TEXTO_PROVA = 1_200;
 
 const hashDe = (texto: string): string => createHash("sha256").update(texto).digest("hex");
 
@@ -50,12 +51,24 @@ function cicloDaSemana(reuniao: string, segunda: string): CicloReuniao {
     throw new Error(`Semana inválida: "${segunda}". Use a segunda-feira, AAAA-MM-DD.`);
 }
 
+/** O título raramente diz tudo o que o commit entregou; a descrição e os arquivos completam. */
+function corpoDoCommit(repo: string, hash: string): string {
+    try {
+        return execFileSync("git", ["-C", repo, "show", "--name-only", "--format=%b%nArquivos:", hash], {
+            encoding: "utf-8",
+            stdio: ["ignore", "pipe", "ignore"],
+        }).trim().slice(0, MAX_TEXTO_PROVA);
+    } catch {
+        return "";
+    }
+}
+
 function provasDoCiclo(project: Project, ciclo: CicloReuniao, agora: Date): Prova[] {
     // O próprio dia da próxima reunião ainda pertence a esta semana de trabalho.
     const fimCiclo = new Date(ciclo.proximaReuniao.getTime() + 86_400_000 - 1);
     const ate = agora < fimCiclo ? agora : fimCiclo;
     const provas = commitsNoIntervalo(project.repo, ciclo.inicioPosReuniao, ate).commits
-        .map((c) => ({ id: c.hash, texto: c.mensagem }));
+        .map((c) => ({ id: c.hash, texto: `${c.mensagem}\n${corpoDoCommit(project.repo, c.hash)}`.trim() }));
 
     const dir = join(projectDir(project.slug), "log");
     for (const nome of existsSync(dir) ? readdirSync(dir).sort() : []) {
@@ -69,7 +82,7 @@ function provasDoCiclo(project: Project, ciclo: CicloReuniao, agora: Date): Prov
             if (quando >= ciclo.inicioPosReuniao && quando <= ate) {
                 provas.push({
                     id: `${dia} ${m[1]}`,
-                    texto: `${m[2]}\n${corpo.join("\n").replace(/\n---\nProjeto:[\s\S]*$/, "").trim().slice(0, MAX_TEXTO_LOG)}`,
+                    texto: `${m[2]}\n${corpo.join("\n").replace(/\n---\nProjeto:[\s\S]*$/, "").trim().slice(0, MAX_TEXTO_PROVA)}`,
                 });
             }
         }

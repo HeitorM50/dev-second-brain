@@ -138,8 +138,9 @@ Responda APENAS com o markdown, sem bloco de código, exatamente com estes títu
         instrucao='Você confere o roadmap da semana de um projeto do Heitor. "tarefas" são as ainda abertas;
 "provas" são os commits e as entradas de log da semana. Diga quais tarefas estão FEITAS.
 Regras:
-- só conte como feita a tarefa em que as provas mostram TODAS as partes concluídas. Se a tarefa pede
-  três coisas e as provas mostram duas, ela continua aberta;
+- só conte como feita a tarefa em que as provas mostram TODAS as entregas concluídas. Se a tarefa pede
+  três entregas e as provas mostram duas, ela continua aberta. Prazo e modo de fazer ("até quarta",
+  "conferindo antes") não são entregas e não precisam de prova;
 - assunto parecido não é prova. "Mandar ao professor" não se prova com o commit do texto;
 - plano, intenção e "falta fazer" não são prova. Na dúvida, deixe aberta;
 - em "provas", copie os "id" exatamente como vieram.
