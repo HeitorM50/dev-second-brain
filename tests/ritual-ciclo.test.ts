@@ -589,6 +589,22 @@ process.exit(2);
         assert.equal(roadmapCall[roadmapCall.indexOf("--precheck-timeout") + 1], "300");
     });
 
+    it("se o Orca não responde ao list, aborta em vez de criar tudo de novo", () => {
+        const logFile = join(tempRoot, "orca-mudo.log");
+        const orcaMudo = join(tempRoot, "orca-mudo.sh");
+        writeFileSync(orcaMudo, `#!/usr/bin/env bash\necho "$*" >> ${JSON.stringify(logFile)}\n[[ "$2" != list ]]\n`, "utf-8");
+        chmodSync(orcaMudo, 0o755);
+
+        const res = spawnSync("bash", [AUTOMATIONS_SH], {
+            cwd: REPO_ROOT,
+            env: { ...process.env, ORCA_BIN: orcaMudo },
+            encoding: "utf-8",
+        });
+        assert.notEqual(res.status, 0);
+        assert.match(res.stderr, /não consegui listar/i);
+        assert.doesNotMatch(readFileSync(logFile, "utf-8"), /create/);
+    });
+
     it("escapa corretamente BRAIN (printf %q) no dry-run e nos prechecks mesmo com espaços e aspas no caminho", () => {
         const weirdRepo = join(tempRoot, `repo com espaco 'simples' "duplas"`);
         const scriptsDir = join(weirdRepo, "scripts");

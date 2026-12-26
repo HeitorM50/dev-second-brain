@@ -55,7 +55,10 @@ EXISTING_NAMES=""
 carregar_existentes() {
   local raw=""
   if ! raw="$("$ORCA" automations list --json 2>/dev/null)"; then
-    raw=""
+    # Seguir com a lista vazia faria o script criar tudo de novo: foi assim que a
+    # brain-revisao-propor apareceu duas vezes.
+    echo "Não consegui listar as automações do Orca ($ORCA). Ele está aberto? Nada foi criado." >&2
+    exit 1
   fi
   if [[ -z "$raw" ]]; then
     return 0
