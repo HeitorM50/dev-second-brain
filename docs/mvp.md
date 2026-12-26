@@ -99,6 +99,11 @@ Ideias registradas para não se perderem; ainda **não** fazem parte do MVP.
 
 _Atualizado em 2026-12-02._
 
+> **2026-12-26:** falha de agente agendado aparece na Saúde; o log dos workers atualiza o
+> `estado.md` (job `brain-estado`, 06:40), sem tocar em estado editado à mão; decisão nova marca
+> a antiga que ela substitui ou atualiza. Plano em
+> `docs/superpowers/plans/2026-12-26-falhas-silenciosas-e-ideias-obsidian.md`.
+
 > **O MVP está concluído desde 2026-08-11 e foi superado por algo maior.** Em 2026-12-02 o
 > projeto virou um **centro de trabalho que toma a iniciativa** (design em
 > `docs/superpowers/specs/2026-12-02-centro-de-trabalho-design.md`). Todas as fases desse

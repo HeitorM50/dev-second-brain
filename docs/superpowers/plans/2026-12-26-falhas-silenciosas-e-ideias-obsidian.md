@@ -47,7 +47,7 @@
 - [x] Rodar `node --import tsx --test tests/saude-agentes.test.ts` e ver falhar.
 - [x] Criar o comando. Nos scripts: guardar os últimos 300 caracteres da resposta (sem linhas `mise`) na falha, registrar uma vez no fim e, se houve falha, rodar `brain painel` para o aviso não esperar até as 07:00. No `caixa-headless.sh`, que usa `set -e`, registrar por `trap ... EXIT`.
 - [x] Rodar o teste novo e a suíte: tudo passa.
-- [ ] Commit (com ok): `fix(saude): falha de agente agendado aparece no painel`.
+- [x] Commit (com ok): `fix(saude): falha de agente agendado aparece no painel`.
 
 ### Tarefa 2: o `estado.md` acompanha o log dos workers
 
@@ -64,17 +64,17 @@
 - `gravarEstadoDoLog(slug: string, markdown: string): void`: exige os títulos `## Onde parei`, `## Próximo passo` e `## Em aberto`, grava, carimba com o horário da última entrada **enviada** e commita;
 - subcomandos `brain estado precisa`, `brain estado contexto <slug>`, `brain estado gravar <slug>`; tarefa `estado` (haiku, md) no `agente-headless.sh`; automação `brain-estado` às `40 6 * * *`, antes do painel das 07:00.
 
-- [ ] Escrever os testes:
+- [x] Escrever os testes:
   - estado inicial + log de worker → aparece em `projetosComEstadoAtrasado()`;
   - estado inicial sem log → não aparece;
   - estado escrito à mão, sem carimbo → não aparece;
   - carimbo mais novo que o log → não aparece;
   - markdown sem `## Próximo passo` → lança erro e o arquivo fica igual;
   - entrada de log criada entre `contexto` e `gravar` → o projeto continua atrasado.
-- [ ] Ver falhar, implementar, ver passar junto com `tests/hooks-session.test.ts`.
-- [ ] Conferir em modo seco: `scripts/agente-headless.sh estado --seco party-people-lab`. Mostrar o texto ao Heitor.
-- [ ] Com ok: rodar para os três projetos e registrar a automação.
-- [ ] Commit (com ok): `feat(estado): log dos workers atualiza o estado do projeto`.
+- [x] Ver falhar, implementar, ver passar junto com `tests/hooks-session.test.ts`.
+- [x] Conferir em modo seco: `scripts/agente-headless.sh estado --seco party-people-lab`. Mostrar o texto ao Heitor.
+- [x] Com ok: rodar para os três projetos e registrar a automação.
+- [x] Commit (com ok): `feat(estado): log dos workers atualiza o estado do projeto`.
 
 ### Tarefa 3: uma só `brain-revisao-propor`
 
@@ -82,11 +82,11 @@
 
 **Arquivos:** alterar `scripts/automations.sh` e `tests/ritual-ciclo.test.ts`.
 
-- [ ] Teste: `orca` falso em que `automations list` sai com 1 → o script sai com código diferente de 0 e nenhum `create` é chamado.
-- [ ] Ver falhar; fazer `carregar_existentes` abortar com mensagem quando o comando falha. Saída vazia com código 0 continua valendo como lista vazia.
-- [ ] Suíte passa.
-- [ ] Com ok: `orca-ide automations remove` na `bc451f31-7e5a-4f3e-b5fd-0e2c8a7db52a` (apaga também o histórico dela) e conferir que sobra uma.
-- [ ] Commit (com ok): `fix(automacoes): erro do Orca não duplica automação`.
+- [x] Teste: `orca` falso em que `automations list` sai com 1 → o script sai com código diferente de 0 e nenhum `create` é chamado.
+- [x] Ver falhar; fazer `carregar_existentes` abortar com mensagem quando o comando falha. Saída vazia com código 0 continua valendo como lista vazia.
+- [x] Suíte passa.
+- [x] Com ok: `orca-ide automations remove` na `bc451f31-7e5a-4f3e-b5fd-0e2c8a7db52a` (apaga também o histórico dela) e conferir que sobra uma.
+- [x] Commit (com ok): `fix(automacoes): erro do Orca não duplica automação`.
 
 ### Tarefa 4: data da nota no fuso local
 
@@ -96,9 +96,9 @@
 
 **Produz:** `dataLocal(date?: Date): string` (`AAAA-MM-DD`), movida de `formatDateYmd` em `log.ts`.
 
-- [ ] Teste num processo com `TZ=America/Sao_Paulo`: `dataLocal(new Date("2026-12-27T00:30:00Z")) === "2026-12-26"`.
-- [ ] Ver falhar, implementar, trocar os três usos, ver passar.
-- [ ] Commit (com ok): `fix(notas): data gravada no fuso local`.
+- [x] Teste num processo com `TZ=America/Sao_Paulo`: `dataLocal(new Date("2026-12-27T00:30:00Z")) === "2026-12-26"`.
+- [x] Ver falhar, implementar, trocar os três usos, ver passar.
+- [x] Commit (com ok): `fix(notas): data gravada no fuso local`.
 
 As notas antigas com data trocada ficam como estão.
 
@@ -108,9 +108,9 @@ As notas antigas com data trocada ficam como estão.
 
 **Arquivos:** criar `~/second-brain/decisoes.base`.
 
-- [ ] Criar com a skill `obsidian:obsidian-bases`. Filtro: arquivos em `projetos/` cuja pasta termina em `/decisoes`. Colunas: nome, `projeto`, `data`, `status`. Visões: **Recentes** (data decrescente), **Por projeto** (agrupada), **Substituídas** (`status == "superseded"`) e **Reavaliar** (`revisar_em` preenchido e até hoje).
+- [x] Criar com a skill `obsidian:obsidian-bases`. Filtro: arquivos em `projetos/` cuja pasta termina em `/decisoes`. Colunas: nome, `projeto`, `data`, `status`. Visões: **Recentes** (data decrescente), **Por projeto** (agrupada), **Substituídas** (`status == "superseded"`) e **Reavaliar** (`revisar_em` preenchido e até hoje).
 - [ ] Conferir no Obsidian: Recentes lista 146 e Substituídas lista 2 (ou os totais do dia).
-- [ ] Commit no vault.
+- [x] Commit no vault.
 
 `revisar_em` é a ideia do `review:` do groepl: uma data opcional para repensar a decisão. Entra no `save_note` pela tarefa 6.
 
@@ -131,17 +131,17 @@ As notas antigas com data trocada ficam como estão.
 - `save_note` no MCP com `substitui?`, `atualiza?` (só um dos dois) e `revisar_em?` (`AAAA-MM-DD`);
 - `DecisaoAgente` com `relacao?: Relacao`, aceita só se `acao` for `aprovar` e `nota` for a `parecidaCom` daquela proposta, a única que o revisor leu; `aplicarRevisao(acoes?, relacoes?: ReadonlyMap<string, Relacao>)`.
 
-- [ ] Escrever os testes:
+- [x] Escrever os testes:
   - `substitui` → `isSuperseded` verdadeiro na antiga e corpo intacto;
   - `atualiza` → antiga continua `ativo`, com a linha de aviso uma única vez mesmo se aplicada duas vezes;
   - nota inexistente ou caminho com `../` → erro, e a nota nova é gravada mesmo assim;
   - revisor aponta nota diferente de `parecidaCom` → relação ignorada, aprovação mantida;
   - `substitui` e `atualiza` juntos → erro, nada gravado.
-- [ ] Ver falhar, implementar, ver passar com `revisao-agente`, `revisao-fluxo` e `wiki`.
-- [ ] Acrescentar ao prompt do `revisor` a regra: "substitui" só quando nada da antiga continua valendo; na dúvida, "atualiza".
-- [ ] Aplicar `atualiza` nos dois casos conhecidos: `decisao-legenda-dos-reels-via-yt-dlp-so-de-metadados` e `decisao-modelo-embedding`.
-- [ ] `npm run eval` antes e depois: Recall@5 não cai.
-- [ ] Commit (com ok): `feat(notas): decisão nova marca a antiga que ela muda`.
+- [x] Ver falhar, implementar, ver passar com `revisao-agente`, `revisao-fluxo` e `wiki`.
+- [x] Acrescentar ao prompt do `revisor` a regra: "substitui" só quando nada da antiga continua valendo; na dúvida, "atualiza".
+- [x] Aplicar `atualiza` nos dois casos conhecidos: `decisao-legenda-dos-reels-via-yt-dlp-so-de-metadados` e `decisao-modelo-embedding`.
+- [x] `npm run eval` antes e depois: Recall@5 não cai.
+- [x] Commit (com ok): `feat(notas): decisão nova marca a antiga que ela muda`.
 
 ## Fora do plano
 
