@@ -1,10 +1,13 @@
 import { readHealth, type ComponentHealth } from "../../health.js";
+import { contradicoes } from "../../vault/conferir.js";
 import { esfriando, type EsfriandoItem } from "../../vault/atividade.js";
 import { readEstado } from "../../vault/estado.js";
 import { commitVault } from "../../vault/git.js";
 import { painelPath, renderSection } from "../../vault/painel.js";
-import { isRitmoLivre } from "../../vault/projects.js";
+import { escapeMarkdownInline } from "./hoje.js";
+import { isRitmoLivre, listProjects } from "../../vault/projects.js";
 
+const PRAZO_CONFERENCIA_MS = 15_000;
 const MS_24H = 24 * 60 * 60 * 1000;
 
 export const description = "Atualiza as seções automáticas do painel Início.md no vault.";
@@ -132,7 +135,23 @@ function buildProjetosSection(items: EsfriandoItem[]): string {
         lines.push("", `Descobertos (sem ritmo): ${links.join(" · ")}`);
     }
 
+    const linha = linhaConferencia(items);
+    if (linha !== null) {
+        lines.push("", linha);
+    }
+
     return lines.join("\n");
+}
+
+/** Uma linha com os projetos cujo estado o repositório desmente, ou `null` se não houver nenhum. */
+function linhaConferencia(items: EsfriandoItem[]): string | null {
+    const projetos = listProjects();
+    const limite = Date.now() + PRAZO_CONFERENCIA_MS;
+    const partes = items.flatMap(({ project }) => {
+        const n = contradicoes(project, limite, projetos).length;
+        return n > 0 ? [`${escapeMarkdownInline(project.nome)} (${n})`] : [];
+    });
+    return partes.length > 0 ? `Estado que não bate com o repositório: ${partes.join(" · ")} — \`brain conferir\`` : null;
 }
 
 function buildEsfriandoSection(items: EsfriandoItem[]): string {
@@ -203,6 +222,14 @@ function buildSaudeSection(agora: Date): string {
     return lines.join("\n");
 }
 
+/** Reescreve as seções de projetos, esfriando e saúde. Quem chama faz o commit do vault. */
+export function atualizarSecoesDoPainel(agora: Date): void {
+    const items = esfriando(agora);
+    renderSection("projetos", buildProjetosSection(items));
+    renderSection("esfriando", buildEsfriandoSection(items));
+    renderSection("saude", buildSaudeSection(agora));
+}
+
 export async function run(args: string[]): Promise<number> {
     if (args.includes("--help") || args.includes("-h")) {
         printUsage(process.stdout);
@@ -215,13 +242,7 @@ export async function run(args: string[]): Promise<number> {
         return 2;
     }
 
-    const agora = new Date();
-    const items = esfriando(agora);
-
-    renderSection("projetos", buildProjetosSection(items));
-    renderSection("esfriando", buildEsfriandoSection(items));
-    renderSection("saude", buildSaudeSection(agora));
-
+    atualizarSecoesDoPainel(new Date());
     commitVault("painel: atualiza");
     process.stdout.write(`Painel atualizado em ${painelPath()}.\n`);
     return 0;

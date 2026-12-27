@@ -10,7 +10,7 @@ import { dirname, join } from "node:path";
 import { fetchCalendarEvents, formatLocalIsoTimestamp, toLocalCalendarParts, type CalendarEvent } from "./agenda.js";
 import { orcaBin } from "./caixa.js";
 import { internalDir, projectDir } from "./paths.js";
-import { formatLocalIsoDate, listarPendencias } from "./pendencias.js";
+import { categoriaCalada, formatLocalIsoDate, listarPendencias } from "./pendencias.js";
 import { listProjects } from "./projects.js";
 import { calcularCiclo } from "./ritual.js";
 
@@ -246,7 +246,8 @@ function roadmapsAbertos(agora: Date): RoadmapAberto[] {
 function pendenciasProximas(hoje: string, agora: Date): PendenciaFoco[] {
     const limite = somarDias(hoje, 7);
     const out: PendenciaFoco[] = [];
-    for (const cat of listarPendencias({ referencia: agora })) {
+    const calada = categoriaCalada();
+    for (const cat of listarPendencias({ referencia: agora }).filter(({ nome }) => !calada(nome))) {
         for (const item of cat.itens) {
             if (item.feito || item.prazo === null || item.prazo > limite) continue;
             out.push({ texto: item.texto, prazo: item.prazo, hora: item.hora, categoria: cat.nome });

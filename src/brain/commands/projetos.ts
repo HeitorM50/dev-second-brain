@@ -1,7 +1,9 @@
 import { commitVault } from "../../vault/git.js";
-import { addProject, listProjects } from "../../vault/projects.js";
+import { addProject, getProject, isProjectStatus, listProjects, mudarStatus } from "../../vault/projects.js";
+import { atualizarPainelSugestoes } from "../../vault/sugestoes.js";
+import { atualizarSecoesDoPainel } from "./painel.js";
 
-export const description = "Lista projetos registrados ou adiciona um novo projeto ao vault.";
+export const description = "Lista os projetos, adiciona um novo ou troca o status (ativo, pausado, arquivado).";
 
 function formatRitmo(ritmoDias: number): string {
     if (!Number.isFinite(ritmoDias)) {
@@ -26,6 +28,8 @@ function printUsage(stream: NodeJS.WriteStream): void {
         [
             "Uso:",
             "  brain projetos [--json]",
+            "  brain projetos status <slug> <ativo|pausado|arquivado>",
+            "    pausado: volto depois, sem cobranças; arquivado: acabou, sai também da revisão e do wiki",
             "  brain projetos add <slug> --repo <path> [--nome N] [--ritmo semanal] [--reuniao terça]",
             "",
         ].join("\n"),
@@ -176,6 +180,32 @@ export async function run(args: string[]): Promise<number> {
             return 2;
         }
         return renderJson();
+    }
+
+    if (sub === "status") {
+        if (rest.includes("--help") || rest.includes("-h")) {
+            printUsage(process.stdout);
+            return 0;
+        }
+        const [slug, status, ...sobra] = rest;
+        if (slug === undefined || status === undefined || sobra.length > 0 || !isProjectStatus(status)) {
+            printUsage(process.stderr);
+            return 2;
+        }
+        if (getProject(slug) === null) {
+            process.stderr.write(`Projeto "${slug}" não encontrado.\n`);
+            return 1;
+        }
+        if (!mudarStatus(slug, status)) {
+            process.stdout.write(`Projeto "${slug}" já estava ${status}.\n`);
+            return 0;
+        }
+        const agora = new Date();
+        atualizarSecoesDoPainel(agora);
+        atualizarPainelSugestoes(agora);
+        commitVault(`projeto(${slug}): status ${status}`);
+        process.stdout.write(`Projeto "${slug}" agora está ${status}.\n`);
+        return 0;
     }
 
     if (sub === "add") {

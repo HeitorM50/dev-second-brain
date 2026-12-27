@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import { formatYamlScalar, parseVaultFrontmatter } from "./frontmatter.js";
 import { expandHome, isValidSlug, projectDir, projectsDir } from "./paths.js";
@@ -222,6 +222,41 @@ export function listProjects(): Project[] {
 /** Projetos que `listProjects` pula, ordenados por slug. Não avisa em stderr. */
 export function projetosInvalidos(): ProjetoInvalido[] {
     return lerProjetos().invalidos;
+}
+
+export function isProjectStatus(valor: string): valor is ProjectStatus {
+    return VALID_STATUSES.has(valor as ProjectStatus);
+}
+
+/**
+ * Troca só a linha `status` do `projeto.md`; o resto do arquivo fica byte a byte igual.
+ * Devolve `false` se o projeto já estava assim.
+ */
+export function mudarStatus(slug: string, status: ProjectStatus): boolean {
+    const project = getProject(slug);
+    if (project === null) {
+        throw new Error(`Projeto "${slug}" não encontrado.`);
+    }
+    if (project.status === status) {
+        return false;
+    }
+    const filePath = join(projectDir(slug), "projeto.md");
+    const content = readFileSync(filePath, "utf-8");
+    // O parser exige o frontmatter no começo do arquivo; sem a linha `status`, ela entra logo depois do `---`.
+    const fim = content.indexOf("\n---", 3);
+    const topo = content.slice(0, fim);
+    const linha = /^([ \t]*status[ \t]*:)[^\r\n]*/im;
+    const novoTopo = linha.test(topo)
+        ? topo.replace(linha, `$1 ${status}`)
+        : topo.replace(/^(\uFEFF?---[^\r\n]*)(\r?\n)/, `$1$2status: ${status}$2`);
+    const tmp = `${filePath}.${process.pid}.tmp`;
+    writeFileSync(tmp, novoTopo + content.slice(fim), "utf-8");
+    renameSync(tmp, filePath);
+    if (getProject(slug)?.status !== status) {
+        writeFileSync(filePath, content, "utf-8");
+        throw new Error(`Não consegui trocar o status em ${filePath}; o arquivo ficou como estava.`);
+    }
+    return true;
 }
 
 function isPathInside(candidate: string, base: string): boolean {

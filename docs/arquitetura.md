@@ -240,7 +240,8 @@ Cinco ideias sustentam o desenho. Cada uma tem a decisão correspondente na
 | Arquivo | O que faz |
 |---|---|
 | `cli.ts` | Descobre sozinho os comandos em `commands/` (cada um exporta `description` e `run`), então um comando novo é só um arquivo novo |
-| `commands/hook.ts` | **Os hooks do Claude Code.** `session-start` injeta o `estado.md` do projeto da pasta atual; `session-end` dispara, em segundo plano, o resumo da sessão que grava o log e reescreve o estado |
+| `commands/conferir.ts` | **Confere o `estado.md` contra o git e o disco.** As regras ficam em `src/vault/conferir.ts` e as consultas, só de leitura, em `src/vault/conferir-fatos.ts` |
+| `commands/hook.ts` | **Os hooks do Claude Code.** `session-start` injeta o `estado.md` do projeto da pasta atual, com as frases que o repositório desmente; `session-end` dispara, em segundo plano, o resumo da sessão que grava o log e reescreve o estado |
 | `commands/painel.ts` · `esfriando.ts` · `hoje.ts` | O painel, a lista de projetos parados e a agenda de hoje e amanhã |
 | `commands/caixa.ts` · `revisar.ts` · `ritual.ts` · `fila.ts` · `resumo.ts` | Os pedaços que as automações chamam: caixa do celular, revisão do log, ritual semanal, fila e envio do e-mail |
 | `commands/init.ts` · `projetos.ts` · `estado.ts` · `log.ts` | Uso direto no terminal: criar o vault, registrar projetos (`projetos --json` lista em JSON), ler e escrever o estado e o log |

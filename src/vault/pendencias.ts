@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { commitVault } from "./git.js";
 import { withLockSync } from "./lock.js";
 import { brainHome } from "./paths.js";
+import { listProjects } from "./projects.js";
 
 /**
  * Mesma trava usada por `caixa.ts` ao aplicar itens em `pendencias.md`.
@@ -438,6 +439,18 @@ export function listarPendencias(
     }
     const content = readFileSync(file, "utf-8");
     return parsePendenciasMarkdown(content, opts);
+}
+
+/**
+ * Diz se a categoria é de um projeto pausado ou arquivado. O prazo dela deixa de ser cobrado em
+ * "Hoje" e no foco; `brain pendencias` continua mostrando tudo.
+ */
+export function categoriaCalada(): (categoria: string) => boolean {
+    const calados = new Set(
+        listProjects().filter((p) => p.status !== "ativo")
+            .flatMap((p) => [normalizeCategoriaKey(p.slug), normalizeCategoriaKey(p.nome)]),
+    );
+    return (categoria) => calados.has(normalizeCategoriaKey(categoria));
 }
 
 function matchesSectionHeading(line: string, sectionName: string): boolean {

@@ -13,6 +13,7 @@ import {
 import { join, resolve } from "node:path";
 import { dataLocal } from "../../datas.js";
 import { recordHealth } from "../../health.js";
+import { avisoConferencia } from "../../vault/conferir.js";
 import { estadoPodeReceber, gravarCarimboEstado, readEstado, writeEstado } from "../../vault/estado.js";
 import { commitVault } from "../../vault/git.js";
 import { appendLog } from "../../vault/log.js";
@@ -152,6 +153,10 @@ function montarContexto(project: Project): string | null {
     const partes: string[] = [`# Segundo cérebro — projeto "${project.slug}"`];
     if (estado.length > 0) {
         partes.push(estado);
+        const aviso = avisoConferencia(project);
+        if (aviso !== null) {
+            partes.push(aviso);
+        }
     }
     if (pendentes !== null) {
         partes.push(

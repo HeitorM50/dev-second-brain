@@ -228,7 +228,9 @@ brain projetos add meu-projeto --repo ~/Projects/meu-projeto --ritmo semanal --r
 |---|---|
 | `brain init` | cria o vault e o git local (idempotente) |
 | `brain projetos` · `projetos add <slug> --repo <caminho> [--nome N] [--ritmo R] [--reuniao D]` | lista ou registra projetos |
-| `brain estado [slug] [--com-notas]` · `estado <slug> --set` | mostra o `estado.md` (do projeto da pasta atual, se omitir o slug) ou o reescreve com o texto do stdin |
+| `brain projetos status <slug> <ativo\|pausado\|arquivado>` | troca o status, atualiza o painel e faz o commit do vault |
+| `brain conferir [slug] [--json] [--todas]` | compara o que o `estado.md` afirma com o git e o disco; só lê, nunca corrige ([detalhes](#-o-estado-ainda-é-verdade)) |
+| `brain estado [slug] [--com-notas]` · `estado <slug> --set` | mostra o `estado.md` (do projeto da pasta atual, se omitir o slug) ou o reescreve com o texto do stdin; `--com-notas` acrescenta os títulos das decisões e o aviso da conferência |
 | `brain log [slug] --titulo <t>` | acrescenta uma entrada ao log do dia (corpo no stdin) |
 | `brain hook session-start` · `session-end` | os hooks do Claude Code |
 | `brain painel` | regenera as seções automáticas do `Início.md` |
@@ -419,7 +421,7 @@ Hoje o registro é feito por **hooks globais do Claude Code**, que não dependem
 
 | Momento | O que acontece |
 |---|---|
-| Ao **abrir** a sessão | `brain hook session-start` descobre o projeto pela pasta atual e injeta o `estado.md` dele (e avisa se há propostas esperando aprovação) |
+| Ao **abrir** a sessão | `brain hook session-start` descobre o projeto pela pasta atual e injeta o `estado.md` dele (e avisa se há propostas esperando aprovação ou frases que o repositório desmente) |
 | Ao **fechar** a sessão | `brain hook session-end` devolve o controle na hora e, num processo destacado, resume a conversa com um modelo pequeno, grava o log do dia e reescreve o `estado.md` |
 
 Do log, uma automação diária extrai **propostas** de decisão e aprendizado (`revisao-pendente.md`), cada uma conferida contra as notas que já existem (o mesmo mecanismo do `review_decisions`). Você aprova marcando `[x]`. A regra de ouro de antes continua valendo: **uma nota por decisão**, nunca uma nota-diário, porque um trecho que mistura assuntos gera um vetor no meio do caminho entre eles e não casa forte com pergunta nenhuma.
@@ -761,9 +763,30 @@ A busca cruza todos os vaults e cada resposta diz de qual projeto veio. Útil pa
 
 ---
 
+### 🔎 O estado ainda é verdade?
+
+O `estado.md` é escrito numa hora e lido em outra. `brain conferir` compara as frases de "Onde parei" e "Em aberto" com o git e o disco, sem IA:
+
+| Grau | Quer dizer |
+|---|---|
+| **contradiz** | um fato de agora torna a frase falsa ("`a.ts` segue sem commit", mas ele está no último commit) |
+| **suspeito** | o fato enfraquece a frase, mas ela ainda pode ser verdadeira (há 5 commits depois do estado) |
+| **não verificável** | a frase foi reconhecida, mas o git e o disco não conseguem julgá-la |
+
+Só **contradiz** aparece sozinho: na abertura da sessão (até três frases) e numa linha do painel. Nada é corrigido automaticamente, e o comando não faz `git fetch`: "sem push" é julgado pelo que o clone já sabe do remoto.
+
+Regra que erra demais fica desligada e só roda com `--todas`. Quem decide é `tests/conferir-precisao.test.ts`, que mede cada uma em frases que não serviram para escrevê-la.
+
+---
+
 ### 🗑️ Parar de acompanhar um projeto
 
-Abra o `projeto.md` dele no Obsidian e troque `status: ativo` por `status: arquivado` (ou `pausado`). Ele deixa de aparecer como "esfriando" e de receber ritual.
+```bash
+brain projetos status <nome> arquivado   # acabou
+brain projetos status <nome> pausado     # volto depois
+```
+
+Nos dois casos ele deixa de aparecer como "esfriando" e de receber ritual, roadmap e sugestões, e os prazos da seção dele em `pendencias.md` saem de "Hoje" e do foco (continuam em `brain pendencias listar`). `arquivado` sai também da revisão, do wiki, do job de estado e do `brain conferir` geral. Para voltar, `ativo`.
 
 Suas anotações em `~/second-brain/projetos/<nome>/` **continuam lá**, e a busca continua achando-as. Se quiser mesmo tirá-lo da busca, apague a pasta do projeto no vault (são as suas notas, então pense duas vezes) e o índice dele, `data/vaults/<nome>.json`.
 

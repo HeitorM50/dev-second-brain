@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { withLockSync } from "./lock.js";
 import { internalDir, projectDir } from "./paths.js";
 import { buildEstadoModelo, type Project } from "./projects.js";
 
@@ -92,11 +93,10 @@ function lerHashes(): Record<string, string> {
     }
 }
 
-/** Impressão digital do estado que o sistema acabou de gravar. */
-function gravarHashEstado(slug: string): void {
-    mkdirSync(internalDir(), { recursive: true });
-    const hashes = { ...lerHashes(), [slug]: hashEstado(slug) };
-    writeFileSync(caminhoHashes(), `${JSON.stringify(hashes, null, 2)}\n`, "utf-8");
+function gravarJson(destino: string, dados: Record<string, string>): void {
+    const tmp = `${destino}.${process.pid}.tmp`;
+    writeFileSync(tmp, `${JSON.stringify(dados, null, 2)}\n`, "utf-8");
+    renameSync(tmp, destino);
 }
 
 /**
@@ -107,12 +107,16 @@ export function estadoEhDoSistema(slug: string): boolean {
     return lerHashes()[slug] === hashEstado(slug);
 }
 
+/**
+ * Carimba o estado que o sistema acabou de gravar e guarda a impressão digital dele. Os dois
+ * arquivos são de todos os projetos, e a trava de quem chama é de um só: sem trava própria, dois
+ * fins de sessão juntos perdiam registro ou deixavam o JSON quebrado.
+ */
 export function gravarCarimboEstado(slug: string, quando: Date): void {
-    const carimbos = lerCarimbos();
-    carimbos[slug] = quando.toISOString();
-    gravarHashEstado(slug);
-    mkdirSync(internalDir(), { recursive: true });
-    writeFileSync(caminhoCarimbos(), `${JSON.stringify(carimbos, null, 2)}\n`, "utf-8");
+    withLockSync("estado-registros", () => {
+        gravarJson(caminhoHashes(), { ...lerHashes(), [slug]: hashEstado(slug) });
+        gravarJson(caminhoCarimbos(), { ...lerCarimbos(), [slug]: quando.toISOString() });
+    });
 }
 
 /**

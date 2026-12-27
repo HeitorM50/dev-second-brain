@@ -1,9 +1,10 @@
+import { avisoConferencia } from "../../vault/conferir.js";
 import { readEstado, writeEstado } from "../../vault/estado.js";
 import { commitVault } from "../../vault/git.js";
 import { projetoDaSessao } from "../../vault/descoberta.js";
 import { contextoEstado, gravarEstadoDoLog, projetosComEstadoAtrasado } from "../../vault/estado-log.js";
 import { indiceNotas } from "../../vault/indice-notas.js";
-import { getProject, projectForPath } from "../../vault/projects.js";
+import { getProject, projectForPath, type Project } from "../../vault/projects.js";
 
 const MAX_INDICE = 6_000;
 
@@ -13,7 +14,7 @@ function printUsage(stream: NodeJS.WriteStream): void {
     stream.write(
         [
             "Uso:",
-            "  brain estado [slug] [--com-notas]   (--com-notas acrescenta os títulos das decisões)",
+            "  brain estado [slug] [--com-notas]   (--com-notas acrescenta os títulos das decisões e o que não bate com o repositório)",
             "  brain estado <slug> --set   (lê o novo estado do stdin)",
             "Job diário (log de workers → estado):",
             "  brain estado precisa          (slugs com log mais novo que o estado; exit 1 se nenhum)",
@@ -32,12 +33,18 @@ async function readStdin(): Promise<string> {
     return Buffer.concat(chunks).toString("utf-8");
 }
 
-/** Os títulos só saem a pedido: quem lê o estado para regravar com --set não pode levá-los junto. */
-function imprimir(slug: string, comNotas: boolean): void {
-    process.stdout.write(readEstado(slug) ?? "");
-    const indice = comNotas ? indiceNotas(slug, MAX_INDICE) : null;
-    if (indice !== null) {
-        process.stdout.write(`\n---\n(Daqui para baixo não faz parte do estado.md.)\n\n${indice}\n`);
+/**
+ * Os títulos e o aviso da conferência só saem a pedido: quem lê o estado para regravar com --set
+ * não pode levá-los junto.
+ */
+function imprimir(project: Project, comNotas: boolean): void {
+    process.stdout.write(readEstado(project.slug) ?? "");
+    if (!comNotas) {
+        return;
+    }
+    const extras = [avisoConferencia(project), indiceNotas(project.slug, MAX_INDICE)].filter((e) => e !== null);
+    if (extras.length > 0) {
+        process.stdout.write(`\n---\n(Daqui para baixo não faz parte do estado.md.)\n\n${extras.join("\n\n")}\n`);
     }
 }
 
@@ -117,7 +124,7 @@ export async function run(args: string[]): Promise<number> {
         if (project === null) {
             return 0;
         }
-        imprimir(project.slug, comNotas);
+        imprimir(project, comNotas);
         return 0;
     }
 
@@ -127,6 +134,6 @@ export async function run(args: string[]): Promise<number> {
         return 1;
     }
 
-    imprimir(project.slug, comNotas);
+    imprimir(project, comNotas);
     return 0;
 }

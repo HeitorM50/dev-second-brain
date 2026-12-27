@@ -11,6 +11,7 @@ import { brainHome, internalDir } from "./paths.js";
 import {
     PENDENCIAS_LOCK_NAME,
     appendPendenciaToMarkdown,
+    categoriaCalada,
     formatDataCompleta,
     formatDataCurta,
     formatLocalIsoDate,
@@ -699,9 +700,10 @@ export function listarPendenciasAte(
     const content = readFileSync(file, "utf-8");
     const { itens } = parsePendenciasDetalhadas(content, referencia);
     const result: PendenciaComData[] = [];
+    const calada = categoriaCalada();
 
     for (const item of itens) {
-        if (item.feito || item.prazo === null || item.prazo > dataLimiteIso) {
+        if (item.feito || item.prazo === null || item.prazo > dataLimiteIso || calada(item.categoria)) {
             continue;
         }
         result.push({
