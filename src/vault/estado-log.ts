@@ -5,13 +5,10 @@
 // Aqui um job diário acha esses projetos, o modelo resume o log novo, e este módulo confere
 // e grava. Uma chamada por projeto por dia, em vez de uma por entrada de log.
 
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-
 import { estadoEhDoSistema, estadoPodeReceber, gravarCarimboEstado, lerCarimbos, readEstado, writeEstado } from "./estado.js";
+import { gravarInterno, lerInterno } from "./estado-interno.js";
 import { commitVault } from "./git.js";
 import { withLockSync } from "./lock.js";
-import { internalDir } from "./paths.js";
 import { buildEstadoModelo, getProject, listProjects, type Project } from "./projects.js";
 import { lerEntradasLog, type EntradaLog } from "./revisao.js";
 import { neutralizarDelimitadoresNaoConfiaveis } from "./sugestoes.js";
@@ -25,22 +22,16 @@ const SECOES = ["## Onde parei", "## Próximo passo", "## Em aberto"];
 /** O que o modelo recebeu: até quando ia o log e como estava o estado naquele momento. */
 type Visto = { ate: string; estado: string };
 
-function vistoPath(): string {
-    return join(internalDir(), "estado-visto.json");
-}
-
-function lerVistos(): Record<string, Visto> {
-    try {
-        const dados: unknown = JSON.parse(readFileSync(vistoPath(), "utf-8"));
-        return typeof dados === "object" && dados !== null ? (dados as Record<string, Visto>) : {};
-    } catch {
-        return {};
-    }
-}
-
-function gravarVistos(vistos: Record<string, Visto>): void {
-    mkdirSync(internalDir(), { recursive: true });
-    writeFileSync(vistoPath(), `${JSON.stringify(vistos, null, 2)}\n`, "utf-8");
+/**
+ * Arquivo de todos os projetos, então a trava é dele e não a do projeto. Quem já segura
+ * `projeto-<slug>` pega esta depois, nunca o contrário.
+ */
+function alterarVistos<T>(alterar: (vistos: Record<string, Visto>) => { vistos: Record<string, Visto>; valor: T }): T {
+    return withLockSync("estado-visto", () => {
+        const { vistos, valor } = alterar(lerInterno<Record<string, Visto>>("estado-visto.json") ?? {});
+        gravarInterno("estado-visto.json", vistos);
+        return valor;
+    });
 }
 
 /** Dia e hora do log são locais, por isso a string vai sem "Z". */
@@ -90,7 +81,8 @@ export function contextoEstado(slug: string): string {
         throw new Error(`Não há log novo em "${slug}".`);
     }
 
-    gravarVistos({ ...lerVistos(), [slug]: { ate: instante(ultima).toISOString(), estado } });
+    const visto: Visto = { ate: instante(ultima).toISOString(), estado };
+    alterarVistos((vistos) => ({ vistos: { ...vistos, [slug]: visto }, valor: undefined }));
 
     return neutralizarDelimitadoresNaoConfiaveis([
         `Projeto: ${project.nome} (${slug})`,
@@ -116,11 +108,10 @@ export function gravarEstadoDoLog(slug: string, markdown: string): boolean {
 
     // A mesma trava do hook de fim de sessão.
     const gravou = withLockSync(`projeto-${slug}`, () => {
-        const { [slug]: visto, ...outros } = lerVistos();
+        const visto = alterarVistos(({ [slug]: meu, ...outros }) => ({ vistos: outros, valor: meu }));
         if (visto === undefined) {
             throw new Error(`Rode "brain estado contexto ${slug}" antes de gravar.`);
         }
-        gravarVistos(outros);
         if ((readEstado(slug) ?? "") !== visto.estado) {
             return false;
         }

@@ -6,12 +6,13 @@
 
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
+import { gravarInterno, lerInterno } from "./estado-interno.js";
 import { commitVault } from "./git.js";
 import { withLockSync } from "./lock.js";
-import { internalDir, projectDir } from "./paths.js";
+import { projectDir } from "./paths.js";
 import { getProject, listProjects, type Project } from "./projects.js";
 import { calcularCiclo, commitsNoIntervalo, roadmapPathParaCiclo, type CicloReuniao } from "./ritual.js";
 
@@ -27,18 +28,8 @@ const MAX_TEXTO_PROVA = 1_200;
 
 const hashDe = (texto: string): string => createHash("sha256").update(texto).digest("hex");
 
-function lerJson<T>(nome: string): Record<string, T> {
-    try {
-        const dados: unknown = JSON.parse(readFileSync(join(internalDir(), nome), "utf-8"));
-        return typeof dados === "object" && dados !== null ? (dados as Record<string, T>) : {};
-    } catch {
-        return {};
-    }
-}
-
-function gravarJson(nome: string, dados: unknown): void {
-    mkdirSync(internalDir(), { recursive: true });
-    writeFileSync(join(internalDir(), nome), `${JSON.stringify(dados, null, 2)}\n`, "utf-8");
+function lerRegistro<T>(nome: string): Record<string, T> {
+    return lerInterno<Record<string, T>>(nome) ?? {};
 }
 
 /** O ciclo cujo roadmap é `semana-<segunda>.md`. O dia da reunião varia, então procura na semana. */
@@ -116,7 +107,7 @@ function preparar(slug: string, agora: Date, semana?: string): { arquivo: string
 
 /** Projetos com tarefa aberta e prova que ainda não foi avaliada. */
 export function projetosComProgresso(agora = new Date()): string[] {
-    const avaliadas = lerJson<string>("progresso.json");
+    const avaliadas = lerRegistro<string>("progresso.json");
     return listProjects().filter((p) => p.status === "ativo" && p.reuniao !== undefined).filter((p) => {
         try {
             const { arquivo, texto, provas } = preparar(p.slug, agora);
@@ -136,7 +127,9 @@ function marca(arquivo: string, ids: string[]): string {
 export function contextoProgresso(slug: string, opcoes: { agora?: Date; semana?: string | undefined } = {}): string {
     const { arquivo, texto, provas } = preparar(slug, opcoes.agora ?? new Date(), opcoes.semana);
     const visto: Visto = { arquivo, hash: hashDe(texto), provas: provas.map((p) => p.id) };
-    gravarJson("progresso-visto.json", { ...lerJson<Visto>("progresso-visto.json"), [slug]: visto });
+    withLockSync("ritual", () => {
+        gravarInterno("progresso-visto.json", { ...lerRegistro<Visto>("progresso-visto.json"), [slug]: visto });
+    });
     return JSON.stringify({
         tarefas: tarefasAbertas(texto).map((t, indice) => ({ indice, texto: t })),
         provas,
@@ -146,11 +139,11 @@ export function contextoProgresso(slug: string, opcoes: { agora?: Date; semana?:
 /** Marca as tarefas cujas provas TODAS existem no que o modelo viu. Devolve quantas marcou. */
 export function gravarProgresso(slug: string, itens: ItemProgresso[]): number {
     const marcadas = withLockSync("ritual", () => {
-        const { [slug]: visto, ...outros } = lerJson<Visto>("progresso-visto.json");
+        const { [slug]: visto, ...outros } = lerRegistro<Visto>("progresso-visto.json");
         if (visto === undefined) {
             throw new Error(`Rode "brain progresso contexto ${slug}" antes de gravar.`);
         }
-        gravarJson("progresso-visto.json", outros);
+        gravarInterno("progresso-visto.json", outros);
 
         const texto = readFileSync(visto.arquivo, "utf-8");
         if (hashDe(texto) !== visto.hash) {
@@ -179,7 +172,7 @@ export function gravarProgresso(slug: string, itens: ItemProgresso[]): number {
             writeFileSync(tmp, novo, "utf-8");
             renameSync(tmp, visto.arquivo);
         }
-        gravarJson("progresso.json", { ...lerJson<string>("progresso.json"), [slug]: marca(visto.arquivo, visto.provas) });
+        gravarInterno("progresso.json", { ...lerRegistro<string>("progresso.json"), [slug]: marca(visto.arquivo, visto.provas) });
         return feitas;
     });
     if (marcadas > 0) {

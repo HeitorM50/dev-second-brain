@@ -1,9 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
 import { orcaBin } from "./caixa.js";
+import { gravarInterno, lerInterno } from "./estado-interno.js";
 import { withLockSync } from "./lock.js";
-import { internalDir } from "./paths.js";
 import { formatLocalIsoDate, isValidIsoDate } from "./pendencias.js";
 
 export type CalendarEvent = {
@@ -76,11 +74,6 @@ export function formatLocalIsoTimestamp(date: Date): string {
         + `${pad2(date.getHours())}:${pad2(date.getMinutes())}:${pad2(date.getSeconds())}`
         + `${sign}${offH}:${offM}`
     );
-}
-
-/** Caminho do cache local da agenda em `<BRAIN_HOME>/.brain/agenda-cache.json`. */
-export function agendaCachePath(): string {
-    return join(internalDir(), "agenda-cache.json");
 }
 
 /** Intervalo padrão da agenda: do dia 1 ao último dia do mês atual (no fuso local). */
@@ -344,30 +337,6 @@ function toAgendaEventos(events: CalendarEvent[]): AgendaEvento[] {
     return out;
 }
 
-function writeAtomic(targetPath: string, content: string): void {
-    const dir = dirname(targetPath);
-    mkdirSync(dir, { recursive: true });
-
-    const tmpPath = join(
-        dir,
-        `.agenda-cache.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}.tmp`,
-    );
-
-    try {
-        writeFileSync(tmpPath, content, "utf-8");
-        renameSync(tmpPath, targetPath);
-    } catch (error) {
-        if (existsSync(tmpPath)) {
-            try {
-                unlinkSync(tmpPath);
-            } catch {
-                // ignora falha de limpeza
-            }
-        }
-        throw error;
-    }
-}
-
 function isValidAgendaEvento(value: unknown): value is AgendaEvento {
     if (!isPlainObject(value)) {
         return false;
@@ -383,47 +352,38 @@ function isValidAgendaEvento(value: unknown): value is AgendaEvento {
 }
 
 function readCacheMap(): Record<string, AgendaCacheEntry> {
-    const file = agendaCachePath();
-    if (!existsSync(file)) {
+    const parsed = lerInterno<unknown>("agenda-cache.json");
+    if (!isPlainObject(parsed) || !isPlainObject(parsed["intervalos"])) {
         return {};
     }
 
-    try {
-        const parsed = JSON.parse(readFileSync(file, "utf-8")) as unknown;
-        if (!isPlainObject(parsed) || !isPlainObject(parsed["intervalos"])) {
-            return {};
+    const out: Record<string, AgendaCacheEntry> = {};
+    for (const [key, rawEntry] of Object.entries(parsed["intervalos"])) {
+        if (!isPlainObject(rawEntry)) {
+            continue;
         }
-
-        const out: Record<string, AgendaCacheEntry> = {};
-        for (const [key, rawEntry] of Object.entries(parsed["intervalos"])) {
-            if (!isPlainObject(rawEntry)) {
-                continue;
-            }
-            const de = rawEntry["de"];
-            const ate = rawEntry["ate"];
-            const atualizadoEm = rawEntry["atualizadoEm"];
-            const eventos = rawEntry["eventos"];
-            if (
-                typeof de !== "string"
-                || typeof ate !== "string"
-                || typeof atualizadoEm !== "string"
-                || !Array.isArray(eventos)
-                || !isValidIsoDate(de)
-                || !isValidIsoDate(ate)
-            ) {
-                continue;
-            }
-            out[key] = {
-                de,
-                ate,
-                atualizadoEm,
-                eventos: eventos.filter(isValidAgendaEvento),
-            };
+        const de = rawEntry["de"];
+        const ate = rawEntry["ate"];
+        const atualizadoEm = rawEntry["atualizadoEm"];
+        const eventos = rawEntry["eventos"];
+        if (
+            typeof de !== "string"
+            || typeof ate !== "string"
+            || typeof atualizadoEm !== "string"
+            || !Array.isArray(eventos)
+            || !isValidIsoDate(de)
+            || !isValidIsoDate(ate)
+        ) {
+            continue;
         }
-        return out;
-    } catch {
-        return {};
+        out[key] = {
+            de,
+            ate,
+            atualizadoEm,
+            eventos: eventos.filter(isValidAgendaEvento),
+        };
     }
+    return out;
 }
 
 function saveCacheEntry(entry: AgendaCacheEntry): void {
@@ -444,7 +404,7 @@ function saveCacheEntry(entry: AgendaCacheEntry): void {
         }
 
         const payload: AgendaCacheFile = { intervalos };
-        writeAtomic(agendaCachePath(), `${JSON.stringify(payload, null, 2)}\n`);
+        gravarInterno("agenda-cache.json", payload);
     });
 }
 

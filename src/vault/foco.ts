@@ -5,11 +5,12 @@
 
 import { semConcluidas } from "./agenda-concluidas.js";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { fetchCalendarEvents, formatLocalIsoTimestamp, toLocalCalendarParts, type CalendarEvent } from "./agenda.js";
 import { orcaBin } from "./caixa.js";
-import { internalDir, projectDir } from "./paths.js";
+import { gravarInterno, lerInterno } from "./estado-interno.js";
+import { projectDir } from "./paths.js";
 import { categoriaCalada, formatLocalIsoDate, listarPendencias } from "./pendencias.js";
 import { listProjects } from "./projects.js";
 import { calcularCiclo } from "./ritual.js";
@@ -125,25 +126,17 @@ const GET_TIMEOUT_MS = 20_000;
 
 type FocoCache = { geradoEm: number; foco: Foco };
 
-function focoCachePath(): string {
-    return join(internalDir(), "foco.json");
-}
-
 function lerCache(): FocoCache | null {
     try {
-        const parsed = JSON.parse(readFileSync(focoCachePath(), "utf-8")) as FocoCache;
-        return typeof parsed.geradoEm === "number" && parsed.foco !== undefined ? parsed : null;
+        const parsed = lerInterno<FocoCache>("foco.json");
+        return typeof parsed?.geradoEm === "number" && parsed.foco !== undefined ? parsed : null;
     } catch {
         return null;
     }
 }
 
 function gravarCache(cache: FocoCache): void {
-    const destino = focoCachePath();
-    mkdirSync(dirname(destino), { recursive: true });
-    const tmp = `${destino}.${process.pid}.tmp`;
-    writeFileSync(tmp, `${JSON.stringify(cache, null, 2)}\n`, "utf-8");
-    renameSync(tmp, destino);
+    gravarInterno("foco.json", cache);
 }
 
 /** Soma dias a uma data `AAAA-MM-DD` (meio-dia local, para não tropeçar em fuso). */

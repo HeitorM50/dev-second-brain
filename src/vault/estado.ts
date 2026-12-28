@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { gravarInterno, lerInterno } from "./estado-interno.js";
 import { withLockSync } from "./lock.js";
-import { internalDir, projectDir } from "./paths.js";
+import { projectDir } from "./paths.js";
 import { buildEstadoModelo, type Project } from "./projects.js";
 
 export const ESTADO_MAX_LINHAS = 40;
@@ -63,21 +64,11 @@ export function writeEstado(slug: string, markdown: string): void {
  * Carimbo do estado: horário da sessão que gerou o `estado.md` atual de cada projeto,
  * em `.brain/estado-carimbo.json`. Permite à recuperação saber se tem a foto mais nova.
  */
-function caminhoCarimbos(): string {
-    return join(internalDir(), "estado-carimbo.json");
-}
+const CARIMBOS = "estado-carimbo.json";
+const HASHES = "estado-hash.json";
 
 export function lerCarimbos(): Record<string, string> {
-    try {
-        const dados: unknown = JSON.parse(readFileSync(caminhoCarimbos(), "utf-8"));
-        return typeof dados === "object" && dados !== null ? (dados as Record<string, string>) : {};
-    } catch {
-        return {};
-    }
-}
-
-function caminhoHashes(): string {
-    return join(internalDir(), "estado-hash.json");
+    return lerInterno<Record<string, string>>(CARIMBOS) ?? {};
 }
 
 function hashEstado(slug: string): string {
@@ -85,18 +76,7 @@ function hashEstado(slug: string): string {
 }
 
 function lerHashes(): Record<string, string> {
-    try {
-        const dados: unknown = JSON.parse(readFileSync(caminhoHashes(), "utf-8"));
-        return typeof dados === "object" && dados !== null ? (dados as Record<string, string>) : {};
-    } catch {
-        return {};
-    }
-}
-
-function gravarJson(destino: string, dados: Record<string, string>): void {
-    const tmp = `${destino}.${process.pid}.tmp`;
-    writeFileSync(tmp, `${JSON.stringify(dados, null, 2)}\n`, "utf-8");
-    renameSync(tmp, destino);
+    return lerInterno<Record<string, string>>(HASHES) ?? {};
 }
 
 /**
@@ -110,12 +90,13 @@ export function estadoEhDoSistema(slug: string): boolean {
 /**
  * Carimba o estado que o sistema acabou de gravar e guarda a impressão digital dele. Os dois
  * arquivos são de todos os projetos, e a trava de quem chama é de um só: sem trava própria, dois
- * fins de sessão juntos perdiam registro ou deixavam o JSON quebrado.
+ * fins de sessão juntos perdiam registro ou deixavam o JSON quebrado. Se um dos arquivos já estiver
+ * inválido, ele não é regravado: isso apagaria os outros projetos antes do reparo.
  */
 export function gravarCarimboEstado(slug: string, quando: Date): void {
     withLockSync("estado-registros", () => {
-        gravarJson(caminhoHashes(), { ...lerHashes(), [slug]: hashEstado(slug) });
-        gravarJson(caminhoCarimbos(), { ...lerCarimbos(), [slug]: quando.toISOString() });
+        gravarInterno(HASHES, { ...lerHashes(), [slug]: hashEstado(slug) });
+        gravarInterno(CARIMBOS, { ...lerCarimbos(), [slug]: quando.toISOString() });
     });
 }
 

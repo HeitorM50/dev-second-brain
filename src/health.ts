@@ -4,10 +4,11 @@
 // `<BRAIN_HOME ou ~/second-brain>/.brain/saude.json`, para que um painel consiga
 // mostrar falhas silenciosas (como o Ollama parado) sem depender de logs.
 
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
+import { gravarJsonAtomico, guardarCopia, lerJson, recuperar } from "./vault/json-interno.js";
 import { withLockSync } from "./vault/lock.js";
 
 export type ComponentHealth = {
@@ -31,7 +32,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Lê o snapshot atual de saúde. Devolve `{}` se não existir ou estiver ilegível. */
+/** Lê o snapshot atual de saúde: `{}` se não existir; se estiver quebrado, só o que se salva com certeza. */
 export function readHealth(): HealthSnapshot {
     const file = healthFile();
     if (!existsSync(file)) {
@@ -39,7 +40,9 @@ export function readHealth(): HealthSnapshot {
     }
 
     try {
-        const parsed = JSON.parse(readFileSync(file, "utf-8")) as unknown;
+        const lido = lerJson(file, "objeto");
+        const parsed = lido.tipo === "valido" ? lido.dados
+            : lido.tipo === "invalido" && lido.bytes !== null ? recuperar(lido.bytes, "objeto").dados : null;
         if (!isPlainObject(parsed)) {
             return {};
         }
@@ -82,9 +85,20 @@ export function recordHealth(component: string, ok: boolean, detail?: string): v
                 [component]: entry,
             };
 
-            const tmp = `${file}.${process.pid}.tmp`;
-            writeFileSync(tmp, `${JSON.stringify(merged, null, 2)}\n`, "utf-8");
-            renameSync(tmp, file);
+            // Este arquivo é o canal dos avisos: quebrado, não pode esperar o reparo. Guarda a cópia,
+            // aproveita o que se salva (é o que `current` já traz) e conta isso em `estado-interno`.
+            if (lerJson(file, "objeto").tipo === "invalido") {
+                const copia = guardarCopia(dirname(file), "saude.json");
+                const aviso = `saude.json estava inválido e foi refeito com o que se salvou; original em .brain/${copia}`;
+                const outro = merged["estado-interno"];
+                merged["estado-interno"] = {
+                    ok: outro?.ok ?? true,
+                    detail: outro?.detail !== undefined ? `${outro.detail} · ${aviso}` : aviso,
+                    at: entry.at,
+                };
+            }
+
+            gravarJsonAtomico(file, merged);
         }, { timeoutMs: 5_000 });
     } catch (error) {
         const message = error instanceof Error ? error.message : String(error);

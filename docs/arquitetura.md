@@ -208,6 +208,7 @@ Cinco ideias sustentam o desenho. Cada uma tem a decisão correspondente na
 | `src/notes.ts` | Cria notas novas a partir da conversa, com nome de arquivo seguro |
 | `src/lexical.ts` | Busca por palavras (BM25). Desligada como reforço da busca ([seção 7](#7-experimentos-que-não-deram-certo)), mas é o **plano B** quando o Ollama cai |
 | `src/health.ts` | Registra o estado de cada componente em `.brain/saude.json`; é de onde o painel tira a linha de saúde |
+| `src/vault/estado-interno.ts` · `src/vault/json-interno.ts` | Os JSON de `.brain/`: trava, política e reparo de cada um. Tabela completa em [estado-interno.md](estado-interno.md) |
 | `src/revisao-similares.ts` | "Quais notas já falam disto?", agrupado por arquivo. Usado pelo `review_decisions` e pela revisão do log |
 | `src/mcp/ferramentas.ts` | As ferramentas que os agentes usam |
 | `src/mcp-http.ts` · `src/mcp-server.ts` | As duas entradas: um serviço único (medido com 7 sessões: 149 MB) ou um processo por sessão (669 MB) |

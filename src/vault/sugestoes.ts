@@ -17,9 +17,10 @@ import { parsePendenciaBody, parsePendenciasDetalhadas } from "./pendencias.js";
 import { formatLocalYmd } from "./fila.js";
 import { parseVaultFrontmatter } from "./frontmatter.js";
 import { commitVault } from "./git.js";
+import { gravarInterno, lerInterno } from "./estado-interno.js";
 import { withLockSync } from "./lock.js";
 import { renderSection } from "./painel.js";
-import { internalDir, projectDir } from "./paths.js";
+import { projectDir } from "./paths.js";
 import { getProject, isRitmoLivre, listProjects, type Project } from "./projects.js";
 
 export const MAX_SUGESTOES = 3;
@@ -493,18 +494,11 @@ export function contextoSugestoes(slug: string, agora = new Date()): string {
     return `${lines.join("\n").trimEnd()}\n`;
 }
 
-function pendenciaDasSugestoesPath(): string {
-    return join(internalDir(), "sugestoes-pendencia.json");
-}
+const PENDENCIA_DAS_SUGESTOES = "sugestoes-pendencia.json";
 
 /** slug → texto da sugestão → pendência que ela resolve. */
 function lerPendenciaDasSugestoes(): Record<string, Record<string, string>> {
-    try {
-        const dados: unknown = JSON.parse(readFileSync(pendenciaDasSugestoesPath(), "utf-8"));
-        return typeof dados === "object" && dados !== null ? (dados as Record<string, Record<string, string>>) : {};
-    } catch {
-        return {};
-    }
+    return lerInterno<Record<string, Record<string, string>>>(PENDENCIA_DAS_SUGESTOES) ?? {};
 }
 
 function textosDePendencias(feitas: boolean): Set<string> {
@@ -608,10 +602,7 @@ export function salvarSugestoes(
 
         mantidos.sort((a, b) => b.data.localeCompare(a.data));
         writeAtomic(targetPath, formatSugestoesMarkdown(project.nome, mantidos));
-        writeAtomic(
-            pendenciaDasSugestoesPath(),
-            `${JSON.stringify({ ...lerPendenciaDasSugestoes(), [project.slug]: ligadas }, null, 2)}\n`,
-        );
+        gravarInterno(PENDENCIA_DAS_SUGESTOES, { ...lerPendenciaDasSugestoes(), [project.slug]: ligadas });
     });
 
     atualizarPainelSugestoes(agora);
