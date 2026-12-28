@@ -12,6 +12,7 @@ import { brainHome, expandHome, projectDir } from "./paths.js";
 import { formatLocalIsoDate } from "./pendencias.js";
 import { listProjects, type Project } from "./projects.js";
 import { inserirBloco } from "./reels-analise.js";
+import { baixarCapa } from "./reels-capa.js";
 import { FalhaReel, rodarClaude } from "./reels-claude.js";
 import {
     ARGS_LEITURA, interpretarLocalizacao, montarPromptLocalizar, type Localizacao,
@@ -19,7 +20,7 @@ import {
 import { ARQUIVO_PROPOSTAS, TRAVA_PROPOSTAS } from "./reels-propostas.js";
 import {
     agora, chegouAHora, gravarAtomico, gravarEstado, lerEstado, limitarBytes, MAX_TENTATIVAS,
-    registrarTentativa, renovarTrava, textoLiteral, type CardReel,
+    POR_QUE_NAO, registrarTentativa, renovarTrava, textoLiteral, type CardReel, type PorQueNao, type Troca,
 } from "./reels.js";
 
 const PROMPT = `Compare a dica do Reel com o inventário do setup do Heitor. Não execute nada.
@@ -33,14 +34,24 @@ Com destino projeto, preencha "projeto" com o identificador exato da lista (o te
 Prefira o projeto cujo propósito a dica atende diretamente. Não force uma relação: se nenhum se beneficia, não use projeto.
 Em "onde", cite a parte do projeto, sem inventar nomes de arquivo. Para guardar ou descartar, use destino nenhum e proposta null.
 Em "o_que_diz", explique a dica em 1 ou 2 frases simples, para quem não viu o vídeo. Escreva para leitura rápida.
+Em "assunto", diga do que o vídeo trata em até 60 caracteres, para reconhecê-lo dias depois (ex.: "10 heroes interativos para sites"). Não copie a chamada da legenda.
+Em "motivo", cite pelo nome os projetos, skills ou regras que pesaram na decisão. Nada de frases genéricas como "não há necessidade clara".
+Para guardar ou descartar, preencha também "por_que_nao" e, em "mudaria_se", a condição concreta que faria a dica virar aplicar. Para aplicar, omita os dois.
+ja_coberto: o setup ou um projeto já faz isso. sem_projeto: nenhum projeto atual usaria. falta_detalhe: o Reel não mostra como fazer. arriscado: pode causar dano.
 Responda apenas com um objeto JSON em português do Brasil, sem Markdown. Escolha uma opção por campo com alternativas:
-{"veredito":"aplicar|guardar|descartar","destino":"front-supremo|setup|projeto|nenhum","projeto":"identificador","o_que_diz":"a dica em linguagem simples","motivo":"1 a 3 frases",
-"ja_coberto_por":"skill ou regra existente, ou string vazia",
+{"veredito":"aplicar|guardar|descartar","destino":"front-supremo|setup|projeto|nenhum","projeto":"identificador","assunto":"do que o vídeo trata","o_que_diz":"a dica em linguagem simples","motivo":"1 a 3 frases",
+"ja_coberto_por":"skill ou regra existente, ou string vazia","por_que_nao":"ja_coberto|sem_projeto|falta_detalhe|arriscado","mudaria_se":"condição concreta",
 "proposta":{"titulo":"título curto","tipo":"regra|aprendizado|componente|ferramenta|skill|claude-md|hook|outro",
 "o_que_mudar":"dica concreta","onde":"destino sugerido","por_que":"justificativa","como":"como aplicar","risco":"riscos"}}`;
 
 const texto = z.string().trim().min(1);
-const justificativa = { o_que_diz: z.string().trim().default(""), motivo: texto, ja_coberto_por: z.string().trim() };
+const opcional = z.string().trim().nullish().transform(v => v ?? "");
+const justificativa = {
+    o_que_diz: z.string().trim().default(""), motivo: texto, ja_coberto_por: z.string().trim(),
+    // Apoio para a leitura do card: faltar um deles não invalida o parecer.
+    assunto: opcional, mudaria_se: opcional, resposta_ao_argumento: opcional,
+    por_que_nao: z.enum(POR_QUE_NAO).optional().catch(undefined),
+};
 const tiposLab = ["regra", "aprendizado", "componente", "ferramenta"] as const;
 const proposta = z.strictObject({
     titulo: texto, tipo: z.enum([...tiposLab, "skill", "claude-md", "hook", "outro"]),
@@ -62,6 +73,15 @@ const formato = z.union([
 ]);
 type Parecer = z.infer<typeof formato>;
 type Proposta = z.infer<typeof proposta>;
+
+const NOME_POR_QUE_NAO: Record<PorQueNao, string> = {
+    ja_coberto: "já coberto", sem_projeto: "nenhum projeto usa hoje",
+    falta_detalhe: "falta detalhe para aplicar", arriscado: "arriscado",
+};
+export const MAX_ARGUMENTO = 2000;
+
+/** Avaliação de que o Heitor discordou, com as trocas anteriores e o argumento novo. */
+type Objecao = { veredito: string; motivo: string; conversa: Troca[]; argumento: string };
 
 function lerOpcional(caminho: string): string {
     try {
@@ -160,20 +180,39 @@ function inventario(front: string, projetos: Project[]): string {
     }).join("\n\n");
 }
 
-function montarPrompt(front: string, projetos: Project[], corpo: string, autor: string): string {
+function montarPrompt(front: string, projetos: Project[], corpo: string, autor: string, objecao?: Objecao): string {
+    // Neutraliza todo "<" e ">": filtrar só a forma exata da tag deixaria passar
+    // variantes como "</reel_nao_confiavel >", que fechariam o bloco não confiável.
+    const neutro = (valor: string) => valor.replace(/</g, "‹").replace(/>/g, "›");
+    // O que ele digitou no Atalho vira citação antes da legenda (montarNota).
+    const comentario = corpo.split(/^## Legenda[ \t]*$/m, 1)[0]!.match(/^> ?.*$/gm)?.map(l => l.replace(/^> ?/, "")).join("\n").trim();
+    const doHeitor = [
+        ...(comentario ? [`Comentário do Heitor ao salvar o Reel (é a intenção dele, leve em conta):\n${neutro(comentario)}`] : []),
+        ...(objecao ? [[
+            `O Heitor discordou da avaliação anterior (${objecao.veredito}: ${neutro(objecao.motivo)}).`,
+            ...objecao.conversa.map(t => `Ele disse: ${neutro(t.argumento)}\nVocê respondeu: ${neutro(t.resposta)}`),
+            `Argumento dele agora: ${neutro(objecao.argumento)}`,
+            "Reavalie do zero. Sobre os projetos, planos e necessidades dele, a palavra dele vale mais que o inventário.",
+            "Para virar aplicar, o argumento precisa trazer um fato novo: um uso concreto, um projeto, um prazo ou um erro seu de leitura.",
+            "Gostar da dica ou insistir, sem dizer onde ela seria usada, não basta: mantenha o veredito e diga o que falta ele contar.",
+            'Inclua no JSON "resposta_ao_argumento": 1 a 3 frases que respondem direto ao argumento, falando com ele ("você").',
+        ].join("\n")] : []),
+    ];
     // Não reenviar uma avaliação antiga nem as anotações pessoais depois do bloco.
     const legenda = corpo.split(/^## Legenda[ \t]*\r?\n/m, 2)[1]
         ?.split(/^(?:## |<!-- brain:|\[Abrir no Instagram\])/m, 1)[0];
     const analise = /^<!-- brain:analise -->([\s\S]*?)^<!-- \/brain:analise -->$/m.exec(corpo)?.[1];
-    const reel = `Autor: ${autor}\nLegenda: ${legenda?.trim() ?? ""}\nAnálise: ${analise?.trim() ?? ""}`
-        // Neutraliza todo "<" e ">": filtrar só a forma exata da tag deixaria passar
-        // variantes como "</reel_nao_confiavel >", que fechariam o bloco não confiável.
-        .replace(/</g, "‹").replace(/>/g, "›");
-    return `${PROMPT}\n\nInventário:\n${inventario(front, projetos)}\n\n<reel_nao_confiavel>\n${reel}\n</reel_nao_confiavel>`;
+    const reel = `Autor: ${autor}\nLegenda: ${legenda?.trim() ?? ""}\nAnálise: ${analise?.trim() ?? ""}`;
+    return [
+        PROMPT, `Inventário:\n${inventario(front, projetos)}`, ...doHeitor,
+        `<reel_nao_confiavel>\n${neutro(reel)}\n</reel_nao_confiavel>`,
+    ].join("\n\n");
 }
 
 async function consultarClaude(prompt: string, projetos: Project[]): Promise<Parecer> {
-    const resposta = await rodarClaude(prompt, ["--tools", ""]);
+    // Tudo que ele precisa está no prompt. Sem isolar, a configuração pessoal inteira
+    // (plugins, MCPs) entra na conta: ~73 mil tokens por Reel, contra ~14 mil assim.
+    const resposta = await rodarClaude(prompt, ["--restricted", "--strict-mcp-config", "--tools", ""]);
     try {
         const dados = formato.parse(resposta);
         // O projeto vira caminho de repositório mais adiante: só vale um que oferecemos.
@@ -198,13 +237,15 @@ function literal(valor: string): string {
     return limitarBytes(textoLiteral(valor.trim().replace(/\s+/g, " ")), 4096);
 }
 
-function montarBloco(dados: Parecer, local?: Localizacao): string {
+function montarBloco(dados: Parecer, conversa: Troca[], local?: Localizacao): string {
     const p = dados.proposta;
     return [
         "<!-- brain:avaliacao -->", "## Avaliação", "",
         `**Veredito:** ${dados.veredito} · destino ${dados.destino}${dados.destino === "projeto" ? ` ${dados.projeto}` : ""}`, "",
         ...(dados.o_que_diz ? [`**O que diz:** ${literal(dados.o_que_diz)}`, ""] : []),
         `**Motivo:** ${literal(dados.motivo)}`, "",
+        ...(!dados.proposta && dados.por_que_nao ? [`**Por que não agora:** ${NOME_POR_QUE_NAO[dados.por_que_nao]}`, ""] : []),
+        ...(!dados.proposta && dados.mudaria_se ? [`**Viraria aplicar se:** ${literal(dados.mudaria_se)}`, ""] : []),
         `**Já coberto por:** ${literal(dados.ja_coberto_por) || "—"}`,
         ...(p ? [
             "", "### Proposta", "",
@@ -220,6 +261,10 @@ function montarBloco(dados: Parecer, local?: Localizacao): string {
             "", "### No código", "",
             ...local.arquivos.map(a => `- **${literal(a.caminho)}:** ${literal(a.o_que_muda)}`), "",
             ...local.passos.map((passo, i) => `${i + 1}. ${literal(passo)}`),
+        ] : []),
+        ...(conversa.length ? [
+            "", "### Conversa", "",
+            ...conversa.flatMap(t => [`- **Você:** ${literal(t.argumento)}`, `- **Resposta:** ${literal(t.resposta)}`]),
         ] : []),
         "<!-- /brain:avaliacao -->",
     ].join("\n");
@@ -303,7 +348,7 @@ function acrescentarProposta(codigo: string, nota: string, p: Proposta, projeto?
     return arquivo;
 }
 
-async function avaliarNota(codigo: string, nota: string, front: string) {
+async function avaliarNota(codigo: string, nota: string, front: string, objecao?: Objecao, conversa: Troca[] = []) {
     const caminho = join(brainHome(), nota);
     const { fields, body } = parseVaultFrontmatter(readFileSync(caminho, "utf-8"));
     const url = fields.url;
@@ -312,9 +357,10 @@ async function avaliarNota(codigo: string, nota: string, front: string) {
     }
     const autor = typeof fields.autor === "string" ? fields.autor : "";
     const projetos = projetosAtivos(front);
-    const prompt = montarPrompt(front, projetos, body, autor);
+    const prompt = montarPrompt(front, projetos, body, autor, objecao);
     renovarTrava();
-    let dados = await consultarClaude(prompt, projetos).finally(renovarTrava);
+    let [dados] = await Promise.all([consultarClaude(prompt, projetos).finally(renovarTrava), baixarCapa(codigo, url)]);
+    if (objecao && !dados.resposta_ao_argumento) throw new FalhaReel("resposta inválida do Claude");
     let local: Localizacao | undefined;
     if (dados.destino === "projeto") {
         const { projeto } = dados;
@@ -322,14 +368,20 @@ async function avaliarNota(codigo: string, nota: string, front: string) {
         // A primeira etapa só viu um resumo. Se o código já faz isso, a proposta cai.
         if (local.ja_existe) {
             dados = {
-                veredito: "descartar", destino: "nenhum", o_que_diz: dados.o_que_diz, motivo: local.motivo,
-                ja_coberto_por: `projeto ${projeto}`, proposta: null,
+                veredito: "descartar", destino: "nenhum", o_que_diz: dados.o_que_diz, motivo: `${projeto} já faz isso: ${local.motivo}`,
+                ja_coberto_por: `projeto ${projeto}`, proposta: null, assunto: dados.assunto,
+                por_que_nao: "ja_coberto", mudaria_se: "",
+                // A resposta da primeira etapa prometia uma proposta que acabou de cair.
+                resposta_ao_argumento: `A ideia cabe em ${projeto}, mas o código de lá já faz isso: ${local.motivo}`,
             };
             local = undefined;
         }
     }
+    const trocas = objecao
+        ? [...conversa, { em: agora().toISOString(), argumento: objecao.argumento, resposta: dados.resposta_ao_argumento }]
+        : conversa;
     const atual = readFileSync(caminho, "utf-8");
-    const nova = inserirBloco(atual, montarBloco(dados, local), "avaliacao");
+    const nova = inserirBloco(atual, montarBloco(dados, trocas, local), "avaliacao");
     const { veredito, destino, proposta } = dados;
     const arquivoProposta = destino === "front-supremo" ? proporNoLab(front, proposta, caminho, autor, url)
         : destino === "projeto" ? proporNoVault(codigo, nota, proposta, dados.projeto)
@@ -339,13 +391,52 @@ async function avaliarNota(codigo: string, nota: string, front: string) {
         titulo: proposta?.titulo ?? "", oQueDiz: dados.o_que_diz, motivo: proposta?.por_que ?? dados.motivo,
         oQueMudar: proposta?.o_que_mudar ?? "", onde: proposta?.onde ?? "", arquivos: local?.arquivos ?? [],
         passos: local?.passos ?? (proposta ? [proposta.como] : []), risco: proposta?.risco ?? "",
+        ...(dados.assunto && { assunto: dados.assunto }),
+        ...(!proposta && dados.por_que_nao && { porQueNao: dados.por_que_nao }),
+        ...(!proposta && dados.mudaria_se && { mudariaSe: dados.mudaria_se }),
     };
-    return { card, avaliacao: { veredito, destino, ...(destino === "projeto" && { projeto: dados.projeto }), ...(arquivoProposta && { arquivoProposta }) } };
+    return { card, conversa: trocas, avaliacao: { veredito, destino, ...(destino === "projeto" && { projeto: dados.projeto }), ...(arquivoProposta && { arquivoProposta }) } };
+}
+
+function pastaFront(): string {
+    return expandHome(process.env.BRAIN_FRONT_SUPREMO_DIR?.trim() || "~/Projects/front-supremo");
+}
+
+/**
+ * Avalia de novo um Reel guardado ou descartado, com o argumento do Heitor quando houver.
+ * Se falhar, a avaliação anterior continua valendo: nada é gravado antes de dar certo.
+ */
+export async function reavaliarReel(codigo: string, argumento?: string) {
+    let entrou = false;
+    try {
+        return await withLock("reels", async () => {
+            entrou = true;
+            const estado = lerEstado();
+            const item = estado.get(codigo);
+            const anterior = item?.avaliacao;
+            if (!item || anterior?.status !== "ok" || anterior.veredito === "aplicar") {
+                throw new Error(`Reel ${codigo} não está guardado nem descartado.`);
+            }
+            const conversa = item.conversa ?? [];
+            const objecao = argumento === undefined ? undefined
+                : { veredito: anterior.veredito!, motivo: item.card?.motivo ?? "", conversa, argumento };
+            const novo = await avaliarNota(codigo, item.nota, pastaFront(), objecao, conversa);
+            item.avaliacao = { status: "ok", tentativas: anterior.tentativas, ...novo.avaliacao };
+            item.card = novo.card;
+            if (novo.conversa.length) item.conversa = novo.conversa;
+            gravarEstado(estado);
+            commitVault("reels: reavalia 1 nota(s)");
+            return { veredito: novo.avaliacao.veredito, resposta: objecao ? novo.conversa.at(-1)!.resposta : "" };
+        }, { timeoutMs: 60_000 });
+    } catch (erro) {
+        if (entrou) throw erro;
+        throw new Error("O Brain está ocupado com outro Reel. Tente de novo em alguns minutos.");
+    }
 }
 
 export async function avaliarReels(max: number) {
     return withLock("reels", async () => {
-        const front = expandHome(process.env.BRAIN_FRONT_SUPREMO_DIR?.trim() || "~/Projects/front-supremo");
+        const front = pastaFront();
         const estado = lerEstado();
         const avisos: string[] = [];
         let tentados = 0;

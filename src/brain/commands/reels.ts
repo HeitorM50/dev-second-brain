@@ -2,7 +2,7 @@
 // falham. Avisos por arquivo ficam na Saúde e só falhas do lote saem com erro.
 import { recordHealth } from "../../health.js";
 import { analisarReels } from "../../vault/reels-analise.js";
-import { decidirCard, implementarCard, listarCards, listarDestinos } from "../../vault/reels-cards.js";
+import { decidirCard, implementarCard, listarCards, listarDestinos, reavaliarCard } from "../../vault/reels-cards.js";
 import { avaliarReels } from "../../vault/reels-avaliacao.js";
 import { listarPropostas, marcarProposta } from "../../vault/reels-propostas.js";
 import { importarReels } from "../../vault/reels.js";
@@ -52,17 +52,35 @@ function cards(args: string[]): number {
     return 0;
 }
 
+/** `brain reels reavaliar <codigo> [--argumento=<texto>]`: o botão Discordo da lateral. */
+async function reavaliar(args: string[]): Promise<number> {
+    const PREFIXO = "--argumento=";
+    const [codigo, argumento, ...sobra] = args.filter(a => a !== "--json");
+    if (!codigo || codigo.startsWith("-") || sobra.length || (argumento !== undefined && !argumento.startsWith(PREFIXO))) {
+        process.stderr.write("Uso: brain reels reavaliar <codigo> [--argumento=<texto>] [--json]\n");
+        return 2;
+    }
+    const { veredito, resposta } = await reavaliarCard(codigo, argumento?.slice(PREFIXO.length));
+    process.stdout.write(args.includes("--json") ? `${JSON.stringify({ ok: true, veredito, resposta })}\n`
+        : `Reel ${codigo}: ${veredito}.${resposta && ` ${resposta}`}\n`);
+    return 0;
+}
+
 export async function run(args: string[]): Promise<number> {
     const uso = "Uso: brain reels importar\n     brain reels analisar [--max N] (padrão: 2)\n"
         + "     brain reels avaliar [--max N] (padrão: 2)\n"
         + "     brain reels propostas listar|concluir --id <id>|descartar --id <id> [--json]\n"
-        + "     brain reels cards | implementar <codigo> [--em <destino>] | decidir <codigo> concluir|dispensar [--json]\n";
+        + "     brain reels cards | implementar <codigo> [--em <destino>] | decidir <codigo> concluir|dispensar [--json]\n"
+        + "     brain reels reavaliar <codigo> [--argumento=<texto>] [--json]\n";
     if (args.length === 0 || args.includes("--help") || args.includes("-h")) {
         process.stdout.write(uso);
         return 0;
     }
     if (args[0] === "propostas") {
         return propostas(args.slice(1));
+    }
+    if (args[0] === "reavaliar") {
+        return reavaliar(args.slice(1));
     }
     if (["cards", "implementar", "decidir"].includes(args[0]!)) {
         return cards(args);

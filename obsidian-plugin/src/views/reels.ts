@@ -1,8 +1,10 @@
 // Lateral "Reels": um card por Reel que chegou, vindo de `brain reels cards --json`.
 //
 // - Proposta: o que o Reel diz, onde entra, o que fazer, e os botões Implementar e Descartar.
+// - Guardados e descartados: o que o Reel diz, por que ficou de fora, o que mudaria isso, e
+//   "Discordo", que manda o argumento do Heitor para uma nova avaliação.
 // - Guardados: também têm "Implementar mesmo assim", que pergunta em qual projeto.
-// - Na fila, guardados e descartados: uma linha com o motivo, para nenhum Reel sumir calado.
+// - Na fila: uma linha com a situação, para nenhum Reel sumir calado.
 //
 // Implementar abre um Claude no Orca, num worktree do projeto certo (`brain reels implementar`).
 // Todo texto daqui veio de um Reel ou de um modelo: entra só por setText, nunca como HTML.
@@ -18,9 +20,11 @@ const RECARGA_PERIODICA_MS = 5 * 60_000;
 type Conteudo = {
     titulo: string; oQueDiz: string; motivo: string; oQueMudar: string; onde: string;
     arquivos: { caminho: string; o_que_muda: string }[]; passos: string[]; risco: string;
+    assunto?: string; porQueNao?: string; mudariaSe?: string;
 };
 type Card = {
     codigo: string; nota: string; url: string; titulo: string;
+    autor: string; recebidoEm: string; capa: string; conversa: { argumento: string; resposta: string }[];
     etapa: "fila" | "falhou" | "aplicar" | "guardar" | "descartar";
     situacao: string; destino: string; conteudo: Conteudo | null; implementando: boolean;
 };
@@ -35,6 +39,20 @@ const SECOES: [string, (c: Card) => boolean][] = [
 ];
 
 const NOME_DESTINO: Record<string, string> = { setup: "seu ambiente (~/.claude)" };
+
+const POR_QUE_NAO: Record<string, string> = {
+    ja_coberto: "Já coberto", sem_projeto: "Nenhum projeto usa hoje",
+    falta_detalhe: "Falta detalhe para aplicar", arriscado: "Arriscado",
+};
+// O mesmo limite do motor (MAX_ARGUMENTO).
+const MAX_ARGUMENTO = 2000;
+
+/** "chegou hoje", "chegou ontem", "chegou há 3 dias", contando dias do calendário. */
+function chegou(iso: string): string {
+    const meiaNoite = (d: Date): number => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    const dias = Math.round((meiaNoite(new Date()) - meiaNoite(new Date(iso))) / 86_400_000);
+    return dias <= 0 ? "chegou hoje" : dias === 1 ? "chegou ontem" : `chegou há ${dias} dias`;
+}
 
 function mensagem(erro: unknown): string {
     return erro instanceof Error ? erro.message : String(erro);
@@ -209,6 +227,50 @@ export class ViewReels extends ItemView {
         modal.open();
     }
 
+    /** O modal só fecha quando dá certo: um erro não pode apagar o que ele escreveu. */
+    private discordar(card: Card): void {
+        const modal = new Modal(this.app);
+        modal.titleEl.setText("Discordo da avaliação");
+        modal.contentEl.createEl("p", { text: card.titulo });
+        if (card.conteudo?.motivo) {
+            textoComCodigo(modal.contentEl.createEl("p", { cls: "brain-reels-discreto" }), `O avaliador disse: ${card.conteudo.motivo}`);
+        }
+        const campo = modal.contentEl.createEl("label", { cls: "brain-reels-campo" });
+        campo.createSpan({ text: "Por que este Reel cabe?" });
+        const texto = campo.createEl("textarea", {
+            attr: { rows: "5", maxlength: String(MAX_ARGUMENTO), placeholder: "Ex.: vou refazer o hero do portfólio mês que vem" },
+        });
+        const aviso = modal.contentEl.createEl("p", { cls: "brain-reels-discreto", attr: { role: "status" } });
+        const botoes = modal.contentEl.createDiv({ cls: "brain-fila-modal-botoes" });
+        botoes.createEl("button", { text: "Cancelar" }).addEventListener("click", () => modal.close());
+        const enviar = botoes.createEl("button", { cls: "mod-cta", text: "Reavaliar" });
+        enviar.disabled = true;
+        texto.addEventListener("input", () => { enviar.disabled = !texto.value.trim(); });
+        enviar.addEventListener("click", () => void (async () => {
+            if (this.ocupados.has(card.codigo)) return;
+            this.ocupados.add(card.codigo);
+            this.renderizar();
+            enviar.disabled = texto.disabled = true;
+            aviso.setText("Reavaliando. Costuma levar menos de um minuto; se virar proposta, um pouco mais.");
+            try {
+                const { veredito } = await this.plugin.brainJson<{ veredito: string }>(
+                    ["reels", "reavaliar", card.codigo, `--argumento=${texto.value}`, "--json"], { timeoutMs: 600_000 },
+                );
+                modal.close();
+                new Notice(veredito === "aplicar" ? "Você convenceu: virou proposta em Para decidir." : "O avaliador manteve. A resposta está no card.");
+                await this.carregar();
+            } catch (erro) {
+                aviso.setText(mensagem(erro));
+                enviar.disabled = texto.disabled = false;
+            } finally {
+                this.ocupados.delete(card.codigo);
+                this.renderizar();
+            }
+        })());
+        modal.open();
+        texto.focus();
+    }
+
     private renderizar(): void {
         this.caixaErro.toggleClass("is-hidden", !this.erro);
         this.caixaErro.setText(this.erro ?? "");
@@ -234,6 +296,7 @@ export class ViewReels extends ItemView {
             secao.createDiv({ cls: "brain-todo-grupo-cabecalho", text: `${titulo} (${cards.length})` });
             for (const card of cards) {
                 if (card.etapa === "aplicar" || card.implementando) this.cardProposta(secao, card, abertos.has(card.codigo));
+                else if (card.etapa === "guardar" || card.etapa === "descartar") this.cardForaDaLista(secao, card);
                 else this.cardCompacto(secao, card);
             }
         }
@@ -246,6 +309,26 @@ export class ViewReels extends ItemView {
         botao.addEventListener("click", () => void this.app.workspace.openLinkText(card.nota, "", false));
     }
 
+    /** Capa, título, autor e chegada: o que faz lembrar qual vídeo era. */
+    private identificacao(pai: HTMLElement, card: Card): void {
+        const topo = pai.createDiv({ cls: "brain-reels-topo" });
+        if (card.capa) {
+            const capa = topo.createEl("img", { cls: "brain-reels-capa", attr: { alt: "", loading: "lazy" } });
+            capa.addEventListener("error", () => capa.remove());
+            capa.src = this.app.vault.adapter.getResourcePath(card.capa);
+        }
+        const corpo = topo.createDiv({ cls: "brain-reels-topo-corpo" });
+        this.titulo(corpo, card);
+        const assunto = card.conteudo?.assunto;
+        if (assunto && assunto !== card.titulo) corpo.createEl("p", { cls: "brain-reels-discreto", text: `Reel: ${assunto}` });
+        const meta = corpo.createEl("p", { cls: "brain-reels-discreto" });
+        meta.appendText([card.autor, chegou(card.recebidoEm)].filter(Boolean).join(" · "));
+        if (/^https:\/\/www\.instagram\.com\//.test(card.url)) {
+            meta.appendText(" · ");
+            meta.createEl("a", { text: "abrir Reel", href: card.url, cls: "external-link" });
+        }
+    }
+
     private botao(pai: HTMLElement, card: Card, texto: string, acao: () => void, cls = ""): void {
         const botao = pai.createEl("button", { cls, text: texto, attr: { type: "button" } });
         botao.disabled = this.ocupados.has(card.codigo);
@@ -255,7 +338,7 @@ export class ViewReels extends ItemView {
     private cardProposta(pai: HTMLElement, card: Card, aberto: boolean): void {
         const el = pai.createDiv({ cls: "brain-reels-card" });
         const c = card.conteudo;
-        this.titulo(el, card);
+        this.identificacao(el, card);
         if (c?.oQueDiz) el.createEl("p", { text: c.oQueDiz });
 
         const onde = el.createDiv({ cls: "brain-reels-onde" });
@@ -294,17 +377,37 @@ export class ViewReels extends ItemView {
         void this.agir(card, ["decidir", card.codigo, "dispensar"], "Reel tirado da lista. A nota continua no vault.");
     }
 
+    private cardForaDaLista(pai: HTMLElement, card: Card): void {
+        const el = pai.createDiv({ cls: "brain-reels-card" });
+        const c = card.conteudo;
+        this.identificacao(el, card);
+        if (c?.oQueDiz) el.createEl("p", { text: c.oQueDiz });
+        const linha = (rotulo: string, texto: string): void => {
+            const p = el.createEl("p");
+            p.createEl("strong", { text: `${rotulo}: ` });
+            textoComCodigo(p, texto);
+        };
+        const categoria = POR_QUE_NAO[c?.porQueNao ?? ""];
+        if (c?.motivo) linha(categoria ?? (card.etapa === "guardar" ? "Por que guardei" : "Por que descartei"), c.motivo);
+        if (c?.mudariaSe) linha("Viraria aplicar se", c.mudariaSe);
+        const ultima = card.conversa.at(-1);
+        if (ultima) {
+            const troca = el.createDiv({ cls: "brain-reels-troca" });
+            troca.createEl("p", { cls: "brain-reels-discreto", text: `Você: ${ultima.argumento}` });
+            textoComCodigo(troca.createEl("p"), ultima.resposta);
+        }
+        const acoes = el.createDiv({ cls: "brain-reels-acoes" });
+        const ocupado = this.ocupados.has(card.codigo);
+        this.botao(acoes, card, ocupado ? "Aguarde…" : "Discordo", () => this.discordar(card));
+        if (card.etapa === "guardar" && c) this.botao(acoes, card, "Implementar mesmo assim", () => this.confirmarGuardado(card));
+        this.botao(acoes, card, "Tirar da lista", () => this.dispensar(card));
+    }
+
     private cardCompacto(pai: HTMLElement, card: Card): void {
         const el = pai.createDiv({ cls: "brain-reels-linha" });
         const corpo = el.createDiv({ cls: "brain-reels-linha-corpo" });
         this.titulo(corpo, card);
-        const detalhe = card.situacao || card.conteudo?.motivo;
-        if (detalhe) textoComCodigo(corpo.createEl("p"), detalhe);
-        if (card.etapa === "guardar" && card.conteudo) {
-            const acoes = corpo.createDiv({ cls: "brain-reels-acoes" });
-            const texto = this.ocupados.has(card.codigo) ? "Aguarde…" : "Implementar mesmo assim";
-            this.botao(acoes, card, texto, () => this.confirmarGuardado(card));
-        }
+        if (card.situacao) textoComCodigo(corpo.createEl("p"), card.situacao);
         // Na fila ainda não há o que dispensar: a avaliação vai rodar de qualquer jeito.
         if (card.etapa === "fila") return;
         const tirar = el.createEl("button", {

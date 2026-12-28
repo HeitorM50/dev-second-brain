@@ -45,7 +45,18 @@ export type CardReel = {
     arquivos: { caminho: string; o_que_muda: string }[];
     passos: string[];
     risco: string;
+    /** Do que o vídeo trata, em português: a legenda costuma começar por "Comment HERO". */
+    assunto?: string;
+    /** Só em guardar e descartar. */
+    porQueNao?: PorQueNao;
+    mudariaSe?: string;
 };
+
+export const POR_QUE_NAO = ["ja_coberto", "sem_projeto", "falta_detalhe", "arriscado"] as const;
+export type PorQueNao = typeof POR_QUE_NAO[number];
+
+/** O Heitor discordou da avaliação e o avaliador respondeu. */
+export type Troca = { em: string; argumento: string; resposta: string };
 
 type Registro = Tentativas & {
     arquivoOrigem: string;
@@ -54,6 +65,7 @@ type Registro = Tentativas & {
     analise?: Analise;
     avaliacao?: Avaliacao;
     card?: CardReel;
+    conversa?: Troca[];
     importadoEm: string;
 };
 
@@ -364,6 +376,8 @@ function importarSemTrava(pasta: string): ResultadoImportacao {
             importadoEm: anterior?.importadoEm ?? instante.toISOString(),
             ...(anterior?.analise && { analise: anterior.analise }),
             ...(anterior?.avaliacao && { avaliacao: anterior.avaliacao }),
+            ...(anterior?.card && { card: anterior.card }),
+            ...(anterior?.conversa && { conversa: anterior.conversa }),
         });
     }
     if (novas + atualizadas > 0) {

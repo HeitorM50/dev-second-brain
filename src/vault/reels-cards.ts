@@ -10,9 +10,11 @@ import { join } from "node:path";
 import { withLockSync } from "./lock.js";
 import { brainHome, internalDir } from "./paths.js";
 import { getProject } from "./projects.js";
-import { projetosAtivos } from "./reels-avaliacao.js";
+import { parseVaultFrontmatter } from "./frontmatter.js";
+import { MAX_ARGUMENTO, projetosAtivos, reavaliarReel } from "./reels-avaliacao.js";
+import { capaDoReel } from "./reels-capa.js";
 import { concluirDoReel, pastaFrontSupremo, TRAVA_PROPOSTAS } from "./reels-propostas.js";
-import { agora, gravarAtomico, lerEstado, limitarBytes, type CardReel } from "./reels.js";
+import { agora, gravarAtomico, lerEstado, limitarBytes, type CardReel, type Troca } from "./reels.js";
 
 type Decisao = { decisao: "implementando" | "implementado" | "dispensado"; em: string; onde?: string; destino?: string };
 
@@ -21,6 +23,11 @@ export type Card = {
     nota: string;
     url: string;
     titulo: string;
+    autor: string;
+    recebidoEm: string;
+    /** Caminho relativo ao vault, ou vazio. */
+    capa: string;
+    conversa: Troca[];
     etapa: "fila" | "falhou" | "aplicar" | "guardar" | "descartar";
     /** Na fila ou em falha: o que está faltando. */
     situacao: string;
@@ -67,7 +74,11 @@ export function listarCards(): Card[] {
             codigo,
             nota: item.nota,
             url: /^url: (\S+)$/m.exec(texto)?.[1] ?? "",
-            titulo: item.card?.titulo || (/^# (.+)$/m.exec(texto)?.[1] ?? codigo).replace(/\\(.)/g, "$1"),
+            titulo: item.card?.titulo || item.card?.assunto || (/^# (.+)$/m.exec(texto)?.[1] ?? codigo).replace(/\\(.)/g, "$1"),
+            autor: String(parseVaultFrontmatter(texto).fields["autor"] ?? ""),
+            recebidoEm: item.importadoEm,
+            capa: capaDoReel(codigo),
+            conversa: item.conversa ?? [],
             etapa: pronto ? avaliacao.veredito! : parada ? "falhou" : "fila",
             situacao: pronto ? ""
                 : parada ? `Não consegui analisar depois de várias tentativas${motivo}.`
@@ -107,6 +118,18 @@ export function decidirCard(codigo: string, acao: "concluir" | "dispensar"): voi
     if (!lerEstado().has(codigo)) throw new Error(`Reel ${codigo} não encontrado.`);
     gravarDecisao(codigo, { decisao: acao === "concluir" ? "implementado" : "dispensado", em: agora().toISOString() });
     concluirDoReel(codigo, acao === "concluir" ? "concluir" : "descartar");
+}
+
+/** O Heitor discordou de um guardado ou descartado: o avaliador responde ao argumento. */
+export async function reavaliarCard(codigo: string, argumento?: string) {
+    const card = listarCards().find(c => c.codigo === codigo);
+    if (!card || card.implementando || (card.etapa !== "guardar" && card.etapa !== "descartar")) {
+        throw new Error(`Reel ${codigo} não está guardado nem descartado.`);
+    }
+    const limpo = argumento?.trim();
+    if (limpo === "") throw new Error("Escreva por que você discorda.");
+    if (limpo && limpo.length > MAX_ARGUMENTO) throw new Error(`O argumento passa de ${MAX_ARGUMENTO} caracteres.`);
+    return reavaliarReel(codigo, limpo);
 }
 
 /**
