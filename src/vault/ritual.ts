@@ -14,8 +14,9 @@ import { basename, dirname, join } from "node:path";
 import { readEstado } from "./estado.js";
 import { enfileirarEmail, formatLocalYmd, obsidianLink } from "./fila.js";
 import { commitVault } from "./git.js";
+import { exigirInternoValido, gravarInterno, lerInterno } from "./estado-interno.js";
 import { withLockSync } from "./lock.js";
-import { internalDir, projectDir } from "./paths.js";
+import { projectDir } from "./paths.js";
 import { getProject, listProjects, type Project } from "./projects.js";
 
 const ROADMAP_FILE_PATTERN = /^semana-(\d{4}-\d{2}-\d{2})\.md$/;
@@ -144,11 +145,6 @@ function mondayOfWeek(date: Date): Date {
     return addLocalDays(day, -offsetFromMonday);
 }
 
-/** Caminho do estado de envios do ritual (`<BRAIN_HOME>/.brain/ritual.json`). */
-export function ritualStatePath(): string {
-    return join(internalDir(), "ritual.json");
-}
-
 /** Converte dia da semana em português (`segunda`..`domingo`, com ou sem acento) para `0..6` (domingo=0). */
 export function parseDiaSemana(raw: string): number {
     const normalized = raw
@@ -228,47 +224,39 @@ function writeAtomic(targetPath: string, content: string): void {
 }
 
 function readRitualStore(): RitualStore {
-    const file = ritualStatePath();
-    if (!existsSync(file)) {
+    const parsed = lerInterno<unknown>("ritual.json");
+    if (!isPlainObject(parsed) || !isPlainObject(parsed["projetos"])) {
         return { projetos: {} };
     }
-    try {
-        const parsed = JSON.parse(readFileSync(file, "utf-8")) as unknown;
-        if (!isPlainObject(parsed) || !isPlainObject(parsed["projetos"])) {
-            return { projetos: {} };
+    const projetos: Record<string, Record<string, RitualCicloEstado>> = {};
+    for (const [slug, ciclosRaw] of Object.entries(parsed["projetos"])) {
+        if (!isPlainObject(ciclosRaw)) {
+            continue;
         }
-        const projetos: Record<string, Record<string, RitualCicloEstado>> = {};
-        for (const [slug, ciclosRaw] of Object.entries(parsed["projetos"])) {
-            if (!isPlainObject(ciclosRaw)) {
+        const ciclos: Record<string, RitualCicloEstado> = {};
+        for (const [cicloId, estadoRaw] of Object.entries(ciclosRaw)) {
+            if (!isPlainObject(estadoRaw)) {
                 continue;
             }
-            const ciclos: Record<string, RitualCicloEstado> = {};
-            for (const [cicloId, estadoRaw] of Object.entries(ciclosRaw)) {
-                if (!isPlainObject(estadoRaw)) {
-                    continue;
-                }
-                const estado: RitualCicloEstado = {};
-                if (typeof estadoRaw["roadmapAvisoEm"] === "string") {
-                    estado.roadmapAvisoEm = estadoRaw["roadmapAvisoEm"];
-                }
-                if (typeof estadoRaw["cutucadaEm"] === "string") {
-                    estado.cutucadaEm = estadoRaw["cutucadaEm"];
-                }
-                if (typeof estadoRaw["preReuniaoEm"] === "string") {
-                    estado.preReuniaoEm = estadoRaw["preReuniaoEm"];
-                }
-                ciclos[cicloId] = estado;
+            const estado: RitualCicloEstado = {};
+            if (typeof estadoRaw["roadmapAvisoEm"] === "string") {
+                estado.roadmapAvisoEm = estadoRaw["roadmapAvisoEm"];
             }
-            projetos[slug] = ciclos;
+            if (typeof estadoRaw["cutucadaEm"] === "string") {
+                estado.cutucadaEm = estadoRaw["cutucadaEm"];
+            }
+            if (typeof estadoRaw["preReuniaoEm"] === "string") {
+                estado.preReuniaoEm = estadoRaw["preReuniaoEm"];
+            }
+            ciclos[cicloId] = estado;
         }
-        return { projetos };
-    } catch {
-        return { projetos: {} };
+        projetos[slug] = ciclos;
     }
+    return { projetos };
 }
 
 function writeRitualStore(store: RitualStore): void {
-    writeAtomic(ritualStatePath(), `${JSON.stringify(store, null, 2)}\n`);
+    gravarInterno("ritual.json", store);
 }
 
 function getCicloEstado(store: RitualStore, slug: string, cicloId: string): RitualCicloEstado {
@@ -786,6 +774,8 @@ export function salvarRoadmap(
     const relativePath = `projetos/${project.slug}/roadmaps/semana-${ciclo.segundaDoCiclo}.md`;
     const linkObsidian = obsidianLink(relativePath);
 
+    // O registro do aviso é o último passo: ilegível, o roadmap e o e-mail sairiam e o job repetiria tudo.
+    exigirInternoValido("ritual.json");
     writeAtomic(targetPath, `${content}\n`);
 
     const itens = extrairItensRoadmap(content, 3);

@@ -12,8 +12,9 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { recordHealth } from "../health.js";
+import { lerInterno } from "./estado-interno.js";
 import { parseVaultFrontmatter } from "./frontmatter.js";
-import { expandHome, internalDir } from "./paths.js";
+import { expandHome } from "./paths.js";
 
 export type ArquivoInbox = {
     /** Pasta da fonte (ex.: "duet"). */
@@ -48,20 +49,12 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
  * Fica na config do vault (e não no código) porque o repo do código é público.
  */
 export function inboxDir(): string | null {
-    const file = join(internalDir(), "config.json");
-    if (!existsSync(file)) {
+    const parsed = lerInterno<unknown>("config.json"); // inválido: desliga, com aviso na Saúde
+    if (!isPlainObject(parsed) || typeof parsed["inbox"] !== "string") {
         return null;
     }
-    try {
-        const parsed = JSON.parse(readFileSync(file, "utf-8")) as unknown;
-        if (!isPlainObject(parsed) || typeof parsed["inbox"] !== "string") {
-            return null;
-        }
-        const valor = parsed["inbox"].trim();
-        return valor.length > 0 ? expandHome(valor) : null;
-    } catch {
-        return null;
-    }
+    const valor = parsed["inbox"].trim();
+    return valor.length > 0 ? expandHome(valor) : null;
 }
 
 /**

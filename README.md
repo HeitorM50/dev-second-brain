@@ -266,6 +266,7 @@ npm test            # a suíte inteira
 | Sintoma | O que fazer |
 |---|---|
 | O painel mostra um job com falha ou desatualizado | veja `~/second-brain/.brain/saude.json` e rode o comando do job à mão (`brain painel`, `brain caixa pendentes`, ...) |
+| A Saúde mostra `estado-interno` com falha | um JSON de `.brain/` está inválido: `brain saude reparar` mostra o que se salva, sem alterar nada ([docs/estado-interno.md](docs/estado-interno.md)) |
 | A busca responde "por palavras" e avisa | o Ollama está parado ou sem o `bge-m3`: `sudo systemctl start ollama` e `ollama pull bge-m3` |
 | Sessão aberta e o estado não apareceu | a pasta não é de um projeto registrado (`brain projetos`), ou o Claude Code não foi reiniciado depois da instalação |
 | Um job não rodou | `scripts/jobs.sh listar`; depois `journalctl --user -u brain-<job>` |

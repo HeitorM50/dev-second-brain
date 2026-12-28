@@ -29,6 +29,8 @@ import { findNearestNotes } from "../revisao-similares.js";
 import { saveNote } from "../notes.js";
 import { getSearchable } from "../store.js";
 import { commitVault } from "./git.js";
+import { conferirInterno, exigirInternoValido, gravarInterno, lerInterno } from "./estado-interno.js";
+import { lerJson } from "./json-interno.js";
 import { withLockSync } from "./lock.js";
 import { renderSection } from "./painel.js";
 import { brainHome, internalDir, isValidSlug, projectDir } from "./paths.js";
@@ -96,10 +98,6 @@ export const LIMIAR_COBERTURA = Number(process.env["REVISAO_LIMIAR_COBERTURA"] ?
 
 function pendentePath(): string {
     return join(brainHome(), "revisao-pendente.md");
-}
-
-function cursorPath(): string {
-    return join(internalDir(), "revisao.json");
 }
 
 function propostasDir(): string {
@@ -174,23 +172,11 @@ export function lerEntradasLog(slug: string): EntradaLog[] {
 }
 
 function lerCursor(): Record<string, RegistroCursor> {
-    const arquivo = cursorPath();
-    if (!existsSync(arquivo)) {
-        return {};
-    }
-    try {
-        const bruto = JSON.parse(readFileSync(arquivo, "utf-8")) as unknown;
-        if (typeof bruto !== "object" || bruto === null || Array.isArray(bruto)) {
-            return {};
-        }
-        return bruto as Record<string, RegistroCursor>;
-    } catch {
-        return {};
-    }
+    return lerInterno<Record<string, RegistroCursor>>("revisao.json") ?? {};
 }
 
 function gravarCursor(cursor: Record<string, RegistroCursor>): void {
-    escreverAtomico(cursorPath(), `${JSON.stringify(cursor, null, 2)}\n`);
+    gravarInterno("revisao.json", cursor);
 }
 
 /** Negativo se `a` vem antes de `b`, 0 se iguais, positivo se `a` vem depois. */
@@ -563,6 +549,7 @@ export async function proporPropostas(
     const parecidas = await buscarParecidas(slug, itens.map((item) => item.titulo));
 
     const resultado = withLockSync(NOME_TRAVA, (): ResultadoPropor => {
+        exigirInternoValido("revisao.json"); // o cursor só anda no fim, depois de gravar as propostas
         const arquivo = pendentePath();
         let linhas = existsSync(arquivo)
             ? lerPendente()
@@ -634,16 +621,14 @@ export type ResultadoAplicar = {
     erros: string[];
 };
 
-function lerProposta(id: string): Proposta | null {
-    const arquivo = propostaPath(id);
-    if (!existsSync(arquivo)) {
-        return null;
+/** `null`: não existe. `"ilegivel"`: existe, e a aprovação tem de esperar o reparo. */
+function lerProposta(id: string): Proposta | "ilegivel" | null {
+    const lido = lerJson(propostaPath(id), "objeto");
+    if (lido.tipo === "invalido") {
+        conferirInterno();
+        return "ilegivel";
     }
-    try {
-        return JSON.parse(readFileSync(arquivo, "utf-8")) as Proposta;
-    } catch {
-        return null;
-    }
+    return lido.tipo === "valido" ? lido.dados as Proposta : null;
 }
 
 function corpoDaNota(proposta: Proposta): string {
@@ -678,7 +663,7 @@ export function listarPropostasPendentes(): Proposta[] {
     return classificarLinhas(lerPendente())
         .filter((linha) => linha.marca === "pendente")
         .map((linha) => lerProposta(linha.id))
-        .filter((proposta): proposta is Proposta => proposta !== null);
+        .filter((proposta): proposta is Proposta => proposta !== null && proposta !== "ilegivel");
 }
 
 export type AcoesPorId = Map<string, "aprovar" | "descartar">;
@@ -736,6 +721,10 @@ export function aplicarRevisao(
             }
 
             const proposta = lerProposta(linha.id);
+            if (proposta === "ilegivel") {
+                feito.erros.push(`${linha.id}: detalhe da proposta ilegível; a linha fica na fila. Veja: brain saude reparar`);
+                continue;
+            }
             if (proposta === null) {
                 // Sem o detalhe não há o que gravar. Se a nota já foi gravada numa rodada interrompida,
                 // a linha é só resíduo; de qualquer forma deixá-la travaria o arquivo para sempre.

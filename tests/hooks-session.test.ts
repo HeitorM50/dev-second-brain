@@ -310,6 +310,20 @@ describe("hooks do Claude Code", () => {
             assert.equal(lerSaude()["hook-session-end"]?.ok, true);
         });
 
+        it("estado-hash.json quebrado: a sessão termina bem, o arquivo não muda e a Saúde avisa", () => {
+            const arquivo = join(vaultDir, ".brain", "estado-hash.json");
+            const quebrado = `{\n  "outro": "abc"\n}\n}\n`;
+            writeFileSync(arquivo, quebrado, "utf-8");
+
+            const r = processar(gravarTranscript(conversa(3)));
+
+            assert.equal(r.status, 0, r.stderr);
+            assert.match(estadoDoVault(), /Hook de fim de sessão pronto/);
+            assert.equal(readFileSync(arquivo, "utf-8"), quebrado);
+            assert.equal(lerSaude()["hook-session-end"]?.ok, true);
+            assert.equal(lerSaude()["estado-interno"]?.ok, false);
+        });
+
         it("manda ao modelo só o texto da conversa (sem ferramenta/thinking), o estado atual e BRAIN_HOOKS_DISABLED=1", () => {
             processar(gravarTranscript(conversa(3)));
 

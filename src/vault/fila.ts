@@ -11,6 +11,8 @@ import {
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { recordHealth } from "../health.js";
+import { conferirInterno, exigirInternoValido, gravarInterno } from "./estado-interno.js";
+import { lerJson } from "./json-interno.js";
 import { withLockSync } from "./lock.js";
 import { brainHome, internalDir, isValidSlug } from "./paths.js";
 import { getProject } from "./projects.js";
@@ -224,7 +226,7 @@ export function listarFila(): FilaItem[] {
             }
             items.push(item);
         } catch {
-            // ignora arquivo corrompido ou parcial
+            conferirInterno(); // fica fora do resumo, mas aparece na Saúde
         }
     }
 
@@ -247,12 +249,13 @@ function removerItensDaFila(ids: string[]): void {
 }
 
 function readEnviosStore(): EnviosStore {
-    const file = enviosPath();
-    if (!existsSync(file)) {
-        return { dias: {} };
+    // Não usa `lerInterno`, que lançaria: o preview do resumo não depende deste arquivo.
+    const lido = lerJson(enviosPath(), "objeto");
+    if (lido.tipo === "invalido") {
+        conferirInterno();
     }
     try {
-        const parsed = JSON.parse(readFileSync(file, "utf-8")) as unknown;
+        const parsed = lido.tipo === "valido" ? lido.dados : null;
         if (!isPlainObject(parsed)) {
             return { dias: {} };
         }
@@ -275,7 +278,7 @@ function readEnviosStore(): EnviosStore {
 }
 
 function writeEnviosStore(store: EnviosStore): void {
-    writeAtomic(enviosPath(), `${JSON.stringify(store, null, 2)}\n`);
+    gravarInterno("envios.json", store);
 }
 
 /** Quantos e-mails de resumo já foram enviados no dia local de `agora`. */
@@ -534,6 +537,14 @@ export function processarResumo(opts: {
                 res.destinatario = destinatario;
             }
             return res;
+        }
+
+        // Sem o registro de envios não há teto diário. O preview acima segue funcionando.
+        try {
+            exigirInternoValido("envios.json");
+        } catch (error) {
+            recordHealth("email", false, error instanceof Error ? error.message : String(error));
+            throw error;
         }
 
         if (enviosHoje >= MAX_ENVIOS_POR_DIA) {

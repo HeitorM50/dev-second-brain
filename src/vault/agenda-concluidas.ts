@@ -6,34 +6,27 @@
 // ninguém tiver sido convidado: evento que alguém mexeu passou a ser dessa pessoa.
 
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
 
 import { dataLocal } from "../datas.js";
 import { fetchCalendarEvents, toLocalCalendarParts } from "./agenda.js";
 import { orcaBin } from "./caixa.js";
+import { gravarInterno, lerInterno } from "./estado-interno.js";
 import { withLockSync } from "./lock.js";
-import { internalDir } from "./paths.js";
 import { PENDENCIAS_LOCK_NAME, parsePendenciasDetalhadas, pendenciasPath } from "./pendencias.js";
 
 export type EventoCriado = { ref: string; titulo: string; data: string; hora?: string | undefined };
 
 const TIMEOUT_MS = 30_000;
-const arquivo = (): string => join(internalDir(), "eventos-criados.json");
+const ARQUIVO = "eventos-criados.json";
 const chave = (titulo: string, data: string): string => `${data}|${titulo.replace(/\s+/g, " ").trim().toLowerCase()}`;
 
 export function lerEventosCriados(): EventoCriado[] {
-    try {
-        const dados: unknown = JSON.parse(readFileSync(arquivo(), "utf-8"));
-        return Array.isArray(dados) ? (dados as EventoCriado[]) : [];
-    } catch {
-        return [];
-    }
+    return lerInterno<EventoCriado[]>(ARQUIVO) ?? [];
 }
 
 function gravar(eventos: EventoCriado[]): void {
-    mkdirSync(internalDir(), { recursive: true });
-    writeFileSync(arquivo(), `${JSON.stringify(eventos, null, 2)}\n`, "utf-8");
+    gravarInterno(ARQUIVO, eventos);
 }
 
 /** Quem chama já segura a trava das pendências (caixa.ts). */

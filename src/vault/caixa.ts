@@ -5,9 +5,10 @@ import { delimiter, dirname, join } from "node:path";
 import { recordHealth } from "../health.js";
 import { registrarEventoCriado } from "./agenda-concluidas.js";
 import { commitVault } from "./git.js";
+import { exigirInternoValido, gravarInterno, lerInterno } from "./estado-interno.js";
 import { withLockSync } from "./lock.js";
 import { lerArquivosInbox } from "./inbox.js";
-import { brainHome, internalDir } from "./paths.js";
+import { brainHome } from "./paths.js";
 import {
     PENDENCIAS_LOCK_NAME,
     appendPendenciaToMarkdown,
@@ -134,16 +135,6 @@ export function caixaPath(): string {
     return join(brainHome(), "caixa.md");
 }
 
-/** Caminho de `<BRAIN_HOME>/.brain/caixa.json`. */
-export function caixaStatePath(): string {
-    return join(internalDir(), "caixa.json");
-}
-
-/** Caminho de `<BRAIN_HOME>/.brain/eventos.json`. */
-export function eventosStatePath(): string {
-    return join(internalDir(), "eventos.json");
-}
-
 function writeAtomic(targetPath: string, content: string): void {
     const dir = dirname(targetPath);
     mkdirSync(dir, { recursive: true });
@@ -242,70 +233,52 @@ export function parseCaixaMarkdown(content: string): CaixaItem[] {
 
 /** Lê o mapa de linhas já processadas em `.brain/caixa.json`. */
 export function readProcessadas(): Record<string, CaixaProcessadaEntry> {
-    const file = caixaStatePath();
-    if (!existsSync(file)) {
+    const parsed = lerInterno<unknown>("caixa.json");
+    if (!isPlainObject(parsed) || !isPlainObject(parsed["processadas"])) {
         return {};
     }
 
-    try {
-        const parsed = JSON.parse(readFileSync(file, "utf-8")) as unknown;
-        if (!isPlainObject(parsed) || !isPlainObject(parsed["processadas"])) {
-            return {};
+    const out: Record<string, CaixaProcessadaEntry> = {};
+    for (const [id, entry] of Object.entries(parsed["processadas"])) {
+        if (
+            isPlainObject(entry)
+            && typeof entry["texto"] === "string"
+            && (typeof entry["quando"] === "string" || entry["quando"] === null)
+            && typeof entry["processadaEm"] === "string"
+        ) {
+            out[id] = {
+                texto: entry["texto"],
+                quando: entry["quando"],
+                processadaEm: entry["processadaEm"],
+            };
         }
-
-        const out: Record<string, CaixaProcessadaEntry> = {};
-        for (const [id, entry] of Object.entries(parsed["processadas"])) {
-            if (
-                isPlainObject(entry)
-                && typeof entry["texto"] === "string"
-                && (typeof entry["quando"] === "string" || entry["quando"] === null)
-                && typeof entry["processadaEm"] === "string"
-            ) {
-                out[id] = {
-                    texto: entry["texto"],
-                    quando: entry["quando"],
-                    processadaEm: entry["processadaEm"],
-                };
-            }
-        }
-        return out;
-    } catch {
-        return {};
     }
+    return out;
 }
 
 function writeProcessadas(processadas: Record<string, CaixaProcessadaEntry>): void {
     const payload: CaixaStateFile = { processadas };
-    writeAtomic(caixaStatePath(), `${JSON.stringify(payload, null, 2)}\n`);
+    gravarInterno("caixa.json", payload);
 }
 
 /** Lê o mapa `id → eventId` de `.brain/eventos.json`. */
 export function readEventos(): Record<string, string> {
-    const file = eventosStatePath();
-    if (!existsSync(file)) {
+    const parsed = lerInterno<unknown>("eventos.json");
+    if (!isPlainObject(parsed)) {
         return {};
     }
 
-    try {
-        const parsed = JSON.parse(readFileSync(file, "utf-8")) as unknown;
-        if (!isPlainObject(parsed)) {
-            return {};
+    const out: Record<string, string> = {};
+    for (const [id, eventId] of Object.entries(parsed)) {
+        if (typeof eventId === "string" && eventId.trim().length > 0) {
+            out[id] = eventId;
         }
-
-        const out: Record<string, string> = {};
-        for (const [id, eventId] of Object.entries(parsed)) {
-            if (typeof eventId === "string" && eventId.trim().length > 0) {
-                out[id] = eventId;
-            }
-        }
-        return out;
-    } catch {
-        return {};
     }
+    return out;
 }
 
 function writeEventos(eventos: Record<string, string>): void {
-    writeAtomic(eventosStatePath(), `${JSON.stringify(eventos, null, 2)}\n`);
+    gravarInterno("eventos.json", eventos);
 }
 
 /**
@@ -518,6 +491,8 @@ export function aplicarClassificacoes(inputs: AplicarItemInput[]): AplicarResult
 }
 
 function aplicarClassificacoesSemTrava(inputs: AplicarItemInput[]): AplicarResultado {
+    // Antes de tudo: com um destes ilegível, pendência e evento sairiam repetidos.
+    exigirInternoValido("caixa.json", "eventos.json", "eventos-criados.json");
     const validSlugs = new Set(listProjects().map((p) => p.slug));
     const processadas = readProcessadas();
     const eventos = readEventos();

@@ -1,6 +1,7 @@
 import { readHealth, type ComponentHealth } from "../../health.js";
 import { contradicoes } from "../../vault/conferir.js";
 import { esfriando, type EsfriandoItem } from "../../vault/atividade.js";
+import { conferirInterno } from "../../vault/estado-interno.js";
 import { readEstado } from "../../vault/estado.js";
 import { commitVault } from "../../vault/git.js";
 import { painelPath, renderSection } from "../../vault/painel.js";
@@ -187,6 +188,7 @@ function isFailOver24h(entry: ComponentHealth, agoraMs: number): boolean {
 
 function buildSaudeSection(agora: Date): string {
     const lines = ["## Saúde", ""];
+    conferirInterno();
     const snapshot = readHealth();
     const entries = Object.entries(snapshot);
 
